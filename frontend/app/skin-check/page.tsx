@@ -1,30 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { API_URL, apiRequest } from "../../lib/api";
+import { ApiError, apiRequest, apiUpload, redirectToLogin } from "../../lib/api";
 
 type Consent = { consent_type: string; granted: boolean };
 type ScanResult = { scan_id?: string; message?: string };
 
-function storedToken(): string | null {
-  const raw = localStorage.getItem("skinsense_tokens");
-  return raw ? (JSON.parse(raw).access_token as string) : null;
-}
-
 export default function SkinCheckPage() {
   const [message, setMessage] = useState("");
-  const [token, setToken] = useState<string | null>(null);
   const [consentGranted, setConsentGranted] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const accessToken = storedToken();
-    if (!accessToken) {
-      window.location.href = "/login";
-      return;
-    }
-    setToken(accessToken);
-    apiRequest<Consent[]>("/api/v1/consents", {}, accessToken)
+    apiRequest<Consent[]>("/api/v1/consents")
       .then((consents) =>
         setConsentGranted(
           Boolean(
@@ -33,21 +21,29 @@ export default function SkinCheckPage() {
           ),
         ),
       )
-      .catch(() => setConsentGranted(false));
+      .catch((reason) => {
+        if (reason instanceof ApiError && reason.status === 401) {
+          redirectToLogin();
+          return;
+        }
+        setConsentGranted(false);
+      });
   }, []);
 
   async function grantConsent() {
-    if (!token) return;
     setBusy(true);
     try {
-      await apiRequest(
-        "/api/v1/consents/SCAN_PROCESSING",
-        { method: "PUT", body: JSON.stringify({ granted: true }) },
-        token,
-      );
+      await apiRequest("/api/v1/consents/SCAN_PROCESSING", {
+        method: "PUT",
+        body: JSON.stringify({ granted: true }),
+      });
       setConsentGranted(true);
       setMessage("");
     } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 401) {
+        redirectToLogin();
+        return;
+      }
       setMessage(reason instanceof Error ? reason.message : "Consent failed");
     } finally {
       setBusy(false);
@@ -60,38 +56,23 @@ export default function SkinCheckPage() {
       setMessage("Choose a JPEG, PNG, or WebP image first.");
       return;
     }
-    if (!token) {
-      window.location.href = "/login";
-      return;
-    }
     setBusy(true);
     try {
-      // FormData must set its own multipart boundary, so Content-Type is left off.
-      const response = await fetch(`${API_URL}/api/v1/skin/scan`, {
-        method: "POST",
-        body: form,
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const body = (await response.json().catch(() => ({}))) as ScanResult & {
-        error?: { message?: string };
-        detail?: string;
-      };
-      if (!response.ok) {
-        setMessage(
-          body.error?.message ??
-            body.detail ??
-            "The scan could not be completed.",
-        );
-        return;
-      }
+      const body = await apiUpload<ScanResult>("/api/v1/skin/scan", form);
       if (body.scan_id) {
         window.location.href = `/skin-report/${body.scan_id}`;
         return;
       }
       setMessage(body.message ?? "The scan could not be completed.");
     } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 401) {
+        redirectToLogin();
+        return;
+      }
       setMessage(
-        reason instanceof Error ? reason.message : "The scan could not be completed.",
+        reason instanceof Error
+          ? reason.message
+          : "The scan could not be completed.",
       );
     } finally {
       setBusy(false);

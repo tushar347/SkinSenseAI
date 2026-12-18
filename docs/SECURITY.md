@@ -15,7 +15,11 @@ security problem, and do not include real user data in a report.
 **Authentication and sessions**
 - Passwords are hashed with Argon2. Plaintext passwords are never stored or logged.
 - Access tokens are short-lived JWTs. Refresh tokens are stored **only as SHA-256 hashes** in `user_sessions`, with rotation and revocation.
+- The web frontend authenticates with **httpOnly cookies**, so no script running on the page can read the access or refresh token. A `Bearer` header is still accepted for non-browser clients and takes precedence over the cookie.
+- The refresh cookie is path-scoped to `/api/v1/auth`, so the long-lived token is not attached to every API call.
+- Cookie-authenticated state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) must carry an `X-CSRF-Token` header matching a readable CSRF cookie. The header is compared in constant time. Header-authenticated requests are exempt, because a cross-origin page cannot set an `Authorization` header without a preflight the server controls.
 - Role checks are enforced **server-side** on every protected route. The frontend only hides UI; it is never the authority.
+- Login is timing-equalized: an unknown email is verified against a dummy hash so response time does not reveal whether an account exists.
 
 **Authorization and ownership**
 - Ownership is checked on profiles, scans, owned products, carts and orders, so one user cannot read or delete another user's records.
@@ -39,15 +43,21 @@ security problem, and do not include real user data in a report.
 - **No face recognition, no identity matching, no face-embedding storage.** The product performs skin analysis only.
 - Retention is minimal; deletion on request is a commitment, and account deletion plus data export are tracked in M1.
 
+## Implemented hardening (verified by tests)
+
+- Refuses to start outside development when the JWT signing secret is left at its default or is under 32 characters.
+- Password-reset tokens are never returned in an API response.
+- Rate limiting on login, register, password reset, refresh, scan, account export and account deletion. The limiter is **in-process and per-IP**; a Redis-backed per-account limiter is required before multi-worker deployment.
+- httpOnly cookie auth with double-submit CSRF protection.
+- Audit logging for sensitive actions, with credential-shaped keys redacted before the row is written.
+- SQLite foreign-key enforcement is switched on per connection, so `ON DELETE CASCADE`/`SET NULL` actually run.
+
 ## Planned hardening (not yet implemented)
 
-- Refuse to start outside development when the JWT signing secret is left at its default.
-- Stop returning password-reset tokens in API responses; replace with an email adapter.
-- Rate limiting on login, register, password reset and scan endpoints.
-- Security headers (CSP, HSTS, frame options), CSRF protection.
-- Move web session tokens to httpOnly cookies.
-- Audit logging for every sensitive action.
+- Security headers (CSP, HSTS, frame options).
+- `__Host-` cookie prefixes once the deployment is HTTPS-only.
 - Two-factor authentication for admin and seller accounts.
+- Session/device management, including "log out all devices".
 - A formal threat-model review and an independent penetration test before launch.
 
 Until these are implemented, **do not deploy this system to production or expose

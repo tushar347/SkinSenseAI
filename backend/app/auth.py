@@ -4,8 +4,7 @@ from typing import Annotated
 from uuid import uuid4
 
 from argon2 import PasswordHasher
-from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi import Depends, HTTPException, Request, status
 from jose import JWTError, jwt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,7 +15,6 @@ from backend.app.db.session import get_db
 
 
 password_hasher = PasswordHasher()
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 settings = get_settings()
 ALGORITHM = "HS256"
 
@@ -54,8 +52,18 @@ def roles_for(user: User) -> set[str]:
     return {assignment.role.name for assignment in user.roles if assignment.role}
 
 
-def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: Annotated[Session, Depends(get_db)]) -> User:
+def get_current_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> User:
+    """Resolve the caller from a bearer header or an httpOnly access cookie.
+
+    The `Authorization` header is still accepted so non-browser clients and the
+    OpenAPI docs keep working; the cookie is what the web frontend uses.
+    """
+    from backend.app.api.cookies import read_access_token, verify_csrf
+
     credentials_error = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+    token = read_access_token(request)
+    if not token:
+        raise credentials_error
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
         if payload.get("type") != "access" or not payload.get("sub"):
@@ -65,6 +73,8 @@ def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: Annotate
         raise credentials_error
     if user is None:
         raise credentials_error
+    # Only cookie-authenticated state-changing requests are exposed to CSRF.
+    verify_csrf(request)
     return user
 
 

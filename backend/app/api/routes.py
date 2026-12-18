@@ -3,12 +3,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
 from jose import JWTError, jwt
 from sqlalchemy import select
 
 from ai.inference.quality import assess_image_quality
 from ai.inference.service import predict
+from backend.app.api.cookies import clear_auth_cookies, read_refresh_token, set_auth_cookies
 from backend.app.api.deps import CurrentUser, DbSession
 from backend.app.api.ratelimit import check as rate_limit_check
 from backend.app.api.ratelimit import client_key
@@ -62,17 +63,23 @@ def user_response(user: User) -> UserResponse:
     return UserResponse(id=user.id, email=user.email, roles=sorted(roles_for(user)), is_active=user.is_active)
 
 
-def issue_tokens(db, user: User) -> TokenResponse:
+def issue_tokens(db, user: User, response: Response) -> TokenResponse:
+    """Create a session and set the auth cookies.
+
+    The tokens are still returned in the body for non-browser clients; the web
+    frontend ignores them and relies on the httpOnly cookies instead.
+    """
     access_token = create_access_token(user.id)
     refresh_token, refresh_hash = create_refresh_token(user.id)
     session = UserSession(user_id=user.id, refresh_token_hash=refresh_hash, expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=14))
     db.add(session)
     db.commit()
+    set_auth_cookies(response, access_token, refresh_token)
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
 
 
 @router.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, request: Request, db: DbSession):
+def register(payload: RegisterRequest, request: Request, response: Response, db: DbSession):
     rate_limit_check("auth_register", client_key(request))
     email = payload.email.lower()
     if db.scalar(select(User).where(User.email == email)):
@@ -84,11 +91,11 @@ def register(payload: RegisterRequest, request: Request, db: DbSession):
     db.add(Profile(user_id=user.id))
     db.commit()
     db.refresh(user)
-    return issue_tokens(db, user)
+    return issue_tokens(db, user, response)
 
 
 @router.post("/auth/login", response_model=TokenResponse)
-def login(payload: LoginRequest, request: Request, db: DbSession):
+def login(payload: LoginRequest, request: Request, response: Response, db: DbSession):
     rate_limit_check("auth_login", client_key(request))
     user = db.scalar(select(User).where(User.email == payload.email.lower()))
     # Verify against a dummy hash when the account is unknown so that response
@@ -98,19 +105,22 @@ def login(payload: LoginRequest, request: Request, db: DbSession):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not verify_password(payload.password, user.password_hash) or not user.is_active:
         raise HTTPException(status_code=401, detail="Invalid email or password")
-    return issue_tokens(db, user)
+    return issue_tokens(db, user, response)
 
 
 @router.post("/auth/refresh", response_model=TokenResponse)
-def refresh(payload: RefreshRequest, request: Request, db: DbSession):
+def refresh(request: Request, response: Response, db: DbSession, payload: RefreshRequest | None = None):
     rate_limit_check("auth_refresh", client_key(request))
+    refresh_token = read_refresh_token(request, payload.refresh_token if payload else None)
+    if not refresh_token:
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
     try:
-        decoded = jwt.decode(payload.refresh_token, settings.secret_key, algorithms=[ALGORITHM])
+        decoded = jwt.decode(refresh_token, settings.secret_key, algorithms=[ALGORITHM])
         if decoded.get("type") != "refresh" or not decoded.get("sub"):
             raise ValueError
     except (JWTError, ValueError):
         raise HTTPException(status_code=401, detail="Invalid refresh token")
-    session = db.scalar(select(UserSession).where(UserSession.refresh_token_hash == hash_refresh_token(payload.refresh_token), UserSession.revoked_at.is_(None)))
+    session = db.scalar(select(UserSession).where(UserSession.refresh_token_hash == hash_refresh_token(refresh_token), UserSession.revoked_at.is_(None)))
     if session is None or session.expires_at < datetime.now(timezone.utc).replace(tzinfo=None):
         raise HTTPException(status_code=401, detail="Refresh session is expired or revoked")
     session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -118,15 +128,20 @@ def refresh(payload: RefreshRequest, request: Request, db: DbSession):
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="User is unavailable")
     db.commit()
-    return issue_tokens(db, user)
+    return issue_tokens(db, user, response)
 
 
 @router.post("/auth/logout")
-def logout(payload: RefreshRequest, db: DbSession):
-    session = db.scalar(select(UserSession).where(UserSession.refresh_token_hash == hash_refresh_token(payload.refresh_token), UserSession.revoked_at.is_(None)))
-    if session:
-        session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        db.commit()
+def logout(request: Request, response: Response, db: DbSession, payload: RefreshRequest | None = None):
+    refresh_token = read_refresh_token(request, payload.refresh_token if payload else None)
+    if refresh_token:
+        session = db.scalar(select(UserSession).where(UserSession.refresh_token_hash == hash_refresh_token(refresh_token), UserSession.revoked_at.is_(None)))
+        if session:
+            session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            db.commit()
+    # Always clear the cookies, even when the session was already gone, so the
+    # browser is not left holding a token the server no longer honours.
+    clear_auth_cookies(response)
     return {"success": True}
 
 

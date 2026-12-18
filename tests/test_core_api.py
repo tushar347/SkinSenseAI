@@ -45,6 +45,9 @@ def test_registration_duplicate_and_protected_route(client) -> None:
     headers = register(test_client, "person@example.com")
     assert test_client.post("/api/v1/auth/register", json={"email": "person@example.com", "password": "password123"}).status_code == 409
     assert test_client.get("/api/v1/auth/me", headers=headers).status_code == 200
+    # Registration also set an httpOnly access cookie, so "no credentials" has to
+    # mean no header *and* no cookie — dropping the header alone still authenticates.
+    test_client.cookies.clear()
     assert test_client.get("/api/v1/auth/me").status_code == 401
 
 

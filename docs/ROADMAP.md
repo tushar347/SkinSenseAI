@@ -53,9 +53,10 @@ Tasks
 - Account deletion and data export.
 
 Done when
-- [ ] Every protected route has an RBAC test that fails without the role.
-- [ ] Sensitive actions (login, consent change, scan delete, role change, model activation) write audit rows.
-- [ ] A user can export their data and delete their account, including stored images.
+- [ ] Every protected route has an RBAC test that fails without the role. — **done** (`tests/test_rbac.py`; mutation-verified)
+- [ ] Sensitive actions (login, consent change, scan delete, role change, model activation) write audit rows. — **partial**: the shared write path exists and the model registry uses it; login, consent change and scan delete are not yet recorded
+- [ ] A user can export their data and delete their account, including stored images. — **done** (`tests/test_privacy.py`)
+- [ ] CSRF protection. — **done** (`backend/app/api/cookies.py`, `tests/test_cookies.py`; mutation-verified)
 
 ## M2 — Customer experience
 

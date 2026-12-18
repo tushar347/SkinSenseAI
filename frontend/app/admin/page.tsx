@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiRequest } from "../../lib/api";
+import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
 
 type Summary = {
   users: number;
@@ -17,24 +17,19 @@ export default function AdminPage() {
   const [summary, setSummary] = useState<Summary>();
   const [error, setError] = useState("");
   useEffect(() => {
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (!raw) {
-      window.location.href = "/login";
-      return;
-    }
-    apiRequest<Summary>(
-      "/api/v1/admin/summary",
-      {},
-      JSON.parse(raw).access_token,
-    )
+    apiRequest<Summary>("/api/v1/admin/summary")
       .then(setSummary)
-      .catch((reason) =>
+      .catch((reason) => {
+        if (reason instanceof ApiError && reason.status === 401) {
+          redirectToLogin();
+          return;
+        }
         setError(
           reason instanceof Error
             ? reason.message
             : "Admin access is unavailable",
-        ),
-      );
+        );
+      });
   }, []);
   return (
     <main className="shell">

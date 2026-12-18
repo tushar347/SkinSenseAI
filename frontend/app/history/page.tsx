@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiRequest } from "../../lib/api";
+import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
 
 type Scan = {
   scan_id: string;
@@ -15,28 +15,20 @@ export default function HistoryPage() {
   const [scans, setScans] = useState<Scan[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (!raw) {
-      window.location.href = "/login";
-      return;
-    }
-    const token = JSON.parse(raw).access_token;
-    apiRequest<Scan[]>("/api/v1/skin/scans", {}, token)
+    apiRequest<Scan[]>("/api/v1/skin/scans")
       .then(setScans)
-      .catch((reason) =>
+      .catch((reason) => {
+        if (reason instanceof ApiError && reason.status === 401) {
+          redirectToLogin();
+          return;
+        }
         setError(
           reason instanceof Error ? reason.message : "Unable to load history",
-        ),
-      );
+        );
+      });
   }, []);
   async function remove(scanId: string) {
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (!raw) return;
-    await apiRequest(
-      `/api/v1/skin/scans/${scanId}`,
-      { method: "DELETE" },
-      JSON.parse(raw).access_token,
-    );
+    await apiRequest(`/api/v1/skin/scans/${scanId}`, { method: "DELETE" });
     setScans((current) => current.filter((scan) => scan.scan_id !== scanId));
   }
   return (

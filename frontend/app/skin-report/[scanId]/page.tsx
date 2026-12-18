@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiRequest } from "../../../lib/api";
+import { ApiError, apiRequest, redirectToLogin } from "../../../lib/api";
 
 type Scan = {
   scan_id: string;
@@ -41,23 +41,18 @@ export default function ReportPage({
   const [scan, setScan] = useState<Scan>();
   const [error, setError] = useState("");
   useEffect(() => {
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (!raw) {
-      window.location.href = "/login";
-      return;
-    }
     params.then(({ scanId }) =>
-      apiRequest<Scan>(
-        `/api/v1/skin/scans/${scanId}`,
-        {},
-        JSON.parse(raw).access_token,
-      )
+      apiRequest<Scan>(`/api/v1/skin/scans/${scanId}`)
         .then(setScan)
-        .catch((reason) =>
+        .catch((reason) => {
+          if (reason instanceof ApiError && reason.status === 401) {
+            redirectToLogin();
+            return;
+          }
           setError(
             reason instanceof Error ? reason.message : "Unable to load report",
-          ),
-        ),
+          );
+        }),
     );
   }, [params]);
   if (error)

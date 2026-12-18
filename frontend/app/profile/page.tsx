@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { apiRequest } from "../../lib/api";
+import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
 
 export default function ProfilePage() {
   const [message, setMessage] = useState("");
@@ -14,25 +14,21 @@ export default function ProfilePage() {
     notes: "",
   });
   useEffect(() => {
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (raw)
-      apiRequest<typeof profile>(
-        "/api/v1/skin/profile",
-        {},
-        JSON.parse(raw).access_token,
-      )
-        .then(setProfile)
-        .catch(() => setMessage("Sign in to edit your profile."));
+    apiRequest<typeof profile>("/api/v1/skin/profile")
+      .then(setProfile)
+      .catch((reason) => {
+        if (reason instanceof ApiError && reason.status === 401) {
+          redirectToLogin();
+          return;
+        }
+        setMessage("Sign in to edit your profile.");
+      });
   }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (!raw) return;
     const data = new FormData(event.currentTarget);
-    const token = JSON.parse(raw).access_token;
-    const result = await apiRequest<typeof profile>(
-      "/api/v1/skin/profile",
-      {
+    try {
+      const result = await apiRequest<typeof profile>("/api/v1/skin/profile", {
         method: "PUT",
         body: JSON.stringify({
           ...profile,
@@ -46,11 +42,14 @@ export default function ProfilePage() {
           budget_range: data.get("budget"),
           notes: data.get("notes"),
         }),
-      },
-      token,
-    );
-    setProfile(result);
-    setMessage("Profile saved.");
+      });
+      setProfile(result);
+      setMessage("Profile saved.");
+    } catch (reason) {
+      setMessage(
+        reason instanceof Error ? reason.message : "Profile could not be saved.",
+      );
+    }
   }
   return (
     <main className="check shell">

@@ -10,14 +10,14 @@ export default function LoginPage() {
     setError("");
     const data = new FormData(event.currentTarget);
     try {
-      const tokens = await apiRequest<Tokens>("/api/v1/auth/login", {
+      // The server sets httpOnly cookies; nothing is stored in the page.
+      await apiRequest<Tokens>("/api/v1/auth/login", {
         method: "POST",
         body: JSON.stringify({
           email: data.get("email"),
           password: data.get("password"),
         }),
       });
-      localStorage.setItem("skinsense_tokens", JSON.stringify(tokens));
       window.location.href = "/dashboard";
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to sign in");

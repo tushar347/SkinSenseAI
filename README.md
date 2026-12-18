@@ -25,15 +25,18 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 
 | Feature | Status | Evidence / note |
 |---|---|---|
-| Auth: register, login, refresh rotation, logout, current user | In progress | `tests/test_core_api.py`. Dev-only defaults; hardening is M0 |
-| Roles and server-side RBAC | In progress | Admin/research/seller/moderator checks exist; not every protected route has a test yet |
-| Per-purpose consent (scan, image history, research training) | In progress | `tests/test_core_api.py`; image-history consent is not yet enforced |
+| Auth: register, login, refresh rotation, logout, current user | In progress | `tests/test_core_api.py`. No email/phone verification and no 2FA yet |
+| httpOnly cookie auth + CSRF protection | Done | `backend/app/api/cookies.py`, `tests/test_cookies.py` (26 tests). `Bearer` headers still accepted |
+| Roles and server-side RBAC | In progress | `tests/test_rbac.py` — every privileged route is discovered from the route table and refused for a customer. Frontend has no role-aware navigation |
+| Audit logging for sensitive actions | Done | `backend/app/api/audit.py`, `tests/test_audit.py`. Credential-shaped keys are redacted before the row is written |
+| Account deletion and data export | Done | `backend/app/api/privacy.py`, `tests/test_privacy.py`. Deletion is a hard delete and requires the current password |
+| Per-purpose consent (scan, image history, research training) | In progress | `tests/test_core_api.py`, `tests/test_foundation.py`; image-history consent is enforced |
 | Skin scan with quality gate and persistence | In progress | `tests/test_core_api.py`, `tests/test_quality.py`. Returns **mock** results today |
-| Real model inference | Planned | No servable checkpoint exists; blocked by the training bug in M0 |
-| Six-class SkinDisNet training pipeline | In progress | `ai/training/train.py` — currently cannot finish a run |
-| Dataset and model registry | In progress | `tests/test_manifest_validation.py`; activation not wired to inference |
+| Real model inference | Planned | Resolution order is registry → `AI_MODEL_PATH` → dev mock, but no servable checkpoint exists |
+| Six-class SkinDisNet training pipeline | In progress | `ai/training/train.py` — a 24-image smoke run reaches `COMPLETED` and writes all artifacts; no real dataset run has been attempted |
+| Dataset and model registry | In progress | `tests/test_manifest_validation.py`; activation is wired into inference resolution |
 | Product catalog, ingredients, owned products | In progress | `tests/test_core_api.py` |
-| Deterministic routine output | In progress | `/api/v1/routine`; frontend page is Planned |
+| Deterministic routine output | In progress | `/api/v1/routine` and `frontend/app/routine/page.tsx` |
 | Product scanner (barcode + OCR) | Mock-only | `OCR_UNAVAILABLE` unless OCR libraries are installed |
 | Marketplace cart, checkout, orders | Mock-only | `MockPaymentProvider`; no real gateway |
 | Community posts, comments, reports | In progress | Basic routes; moderation tooling is Planned |
@@ -55,7 +58,7 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 |---|---|
 | Backend | Python 3.12, FastAPI, Uvicorn, Pydantic v2 |
 | Data | SQLAlchemy 2.0, Alembic; SQLite by default, PostgreSQL optional |
-| Auth | Argon2 password hashing, JWT access tokens, hashed rotating refresh tokens |
+| Auth | Argon2 password hashing, JWT access tokens, hashed rotating refresh tokens, httpOnly cookies + CSRF |
 | AI | PyTorch, torchvision, scikit-learn, Pillow |
 | Frontend | Next.js 15 (App Router), React 19, TypeScript |
 | Ops | Docker, docker-compose |
@@ -65,7 +68,7 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 ```mermaid
 flowchart TD
     U["Browser"] --> FE["Next.js 15 App Router"]
-    FE -->|"Bearer JWT"| API["FastAPI modular monolith"]
+    FE -->|"httpOnly cookie + X-CSRF-Token"| API["FastAPI modular monolith"]
     API --> AUTH["Auth, RBAC, consent"]
     API --> SCAN["Scan: quality gate → predictor"]
     API --> CAT["Catalog, owned products, routine"]

@@ -8,6 +8,16 @@ marks the imported starting codebase, not a shipped product.
 ## [Unreleased]
 
 ### Added
+- **httpOnly cookie authentication** (`backend/app/api/cookies.py`). The access and refresh tokens are no longer readable by JavaScript, so an XSS bug cannot hand over both credentials. The refresh cookie is path-scoped to `/api/v1/auth`.
+- **Double-submit CSRF protection.** Cookie-authenticated `POST`/`PUT`/`PATCH`/`DELETE` requests must carry an `X-CSRF-Token` header matching the readable CSRF cookie, compared in constant time. The token rotates on refresh.
+- `backend/app/api/rbac.py` — one typed dependency per role, with role requirements discoverable from the route table.
+- `backend/app/api/audit.py` — a single audit write path that redacts credential-shaped keys and never raises into the request.
+- `backend/app/api/privacy.py` — `GET /api/v1/account/export` (own data only) and `DELETE /api/v1/account` (hard delete, password re-check, stored images unlinked, audit row survives).
+- `backend/app/core/logging.py` — structured JSON logging, `X-Request-ID` on every request, one global error envelope.
+- `backend/app/api/uploads.py` — magic-byte image sniffing, size limits, client filenames ignored for storage keys.
+- `backend/app/api/ratelimit.py` — fixed-window limits on login, register, refresh, password reset, scan, export and deletion.
+- `/api/v1/health/ready` — a readiness probe that verifies the database answers.
+- `frontend/app/routine/page.tsx`, `frontend/app/about/page.tsx`.
 - `docs/ROADMAP.md` — modules M0–M11 with goals, tasks and done-when checklists.
 - `docs/BRANCHING.md` — branch model, commit rules, never-commit list.
 - `docs/DEPLOYMENT.md` — current state, planned production topology, pre-deploy gate.
@@ -17,10 +27,27 @@ marks the imported starting codebase, not a shipped product.
 - `.gitignore` extended additively for secrets, databases, image folders, model checkpoints, caches, logs, build output, agent working state and backups.
 
 ### Changed
+- `frontend/lib/api.ts` rewritten: `credentials: "include"`, an `ApiError` carrying the HTTP status, the CSRF header echoed from the cookie on unsafe methods, and an `apiUpload()` multipart helper. Twelve pages no longer read or write `localStorage`.
+- `backend/app/auth.py::get_current_user` takes a `Request` and enforces CSRF for cookie-authenticated unsafe requests. `Bearer` headers still work and take precedence, so the OpenAPI docs and non-browser clients are unaffected.
+- `backend/app/db/session.py` — SQLite `PRAGMA foreign_keys` is now enabled per connection, so the `ON DELETE CASCADE` / `SET NULL` declared on 17 user-owned columns actually run.
+- `ai/training/train.py` — class-name ordering bug fixed; the training run now reaches `COMPLETED` and writes every artifact.
+- `ai/inference/service.py` — model resolution order is ACTIVE registry row → `AI_MODEL_PATH` → dev mock, with `mock: true` reported explicitly.
+- `backend/app/db/seed.py` refuses to run outside development; `DEV_SEED_PASSWORD` overrides the sample constant; the password is no longer printed.
 - `README.md` rewritten as a product README with an honest per-feature status table. The previous README is preserved in git history and in the backup folder.
 
+### Fixed
+- **422 responses became 500s.** Pydantic v2 puts the original exception instance in `exc.errors()[i]["ctx"]`, which the JSON encoder cannot serialize.
+- **`Retry-After` was dropped on 429.** The global HTTP exception handler discarded the headers the raiser had set.
+- **SQLite foreign keys were silently off**, so deleting a user left orphaned scans, consents, orders, sessions and community rows.
+- **Password-reset tokens were returned in the response body**, which defeated the point of a reset flow.
+- **`frontend/app/skin-check/page.tsx` sent no `Authorization` header**, so every upload returned 403.
+
 ### Known issues
-- The training script cannot complete a run (ordering bug inside the first epoch); no real model can be served. Tracked as M0.
+- No servable model checkpoint exists; scans return mock results. No real dataset training run has been attempted.
+- The rate limiter is in-process and keyed by IP, which is unsafe behind Bangladeshi carrier NAT and wrong for multi-worker deployment.
+- `alembic/versions/0001_initial.py` and `0003_marketplace_community.py` build tables from live `Base.metadata` instead of explicit `op.create_table`, so a future model change would silently change what those migrations do.
+- The frontend has no refresh-on-401 retry; an expired access cookie sends the user to `/login`.
+- No email/phone verification, no 2FA, no session/device management.
 
 ## [v0.1.0-baseline] — 2026-12-19
 
