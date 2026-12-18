@@ -100,6 +100,31 @@ def balanced_subset(dataset, limit_per_class: int | None):
     from torch.utils.data import Subset
     return Subset(dataset, selected)
 
+
+def resolve_class_names(dataset) -> list[str]:
+    """Return class names from a dataset that may be wrapped in torch Subset."""
+    base = dataset
+    while hasattr(base, "dataset") and not hasattr(base, "classes"):
+        base = base.dataset
+    names = getattr(base, "classes", None)
+    if not names:
+        raise RuntimeError("Unable to resolve class names from the underlying dataset.")
+    return list(names)
+
+
+def write_training_curves(output: Path, history: list[dict[str, float]]) -> None:
+    """Save a train-loss / validation-macro-F1 curve.
+
+    This body used to sit after a `return` inside `balanced_subset`, where it was
+    unreachable, so no curve was ever written. It is now a real function called
+    from `main()`.
+    """
+    if not history:
+        return
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return
     figure, axis = plt.subplots(figsize=(8, 4))
     epochs = [row["epoch"] for row in history]
     axis.plot(epochs, [row["train_loss"] for row in history], label="train loss")
@@ -180,6 +205,10 @@ def main() -> None:
     train_data = balanced_subset(train_base, args.limit_per_class)
     val_data = balanced_subset(val_base, args.limit_per_class)
     test_data = balanced_subset(test_base, args.limit_per_class)
+    # Resolve class names once, before the training loop. `balanced_subset` may
+    # return a torch Subset, which has no `.classes`, so unwrap to the base
+    # ImageFolder. The checkpoint written inside the loop needs these names.
+    class_names = resolve_class_names(train_data)
     train_loader = DataLoader(train_data, batch_size=args.batch_size, shuffle=True, num_workers=args.workers)
     val_loader = DataLoader(val_data, batch_size=args.batch_size, shuffle=False, num_workers=args.workers)
     test_loader = DataLoader(test_data, batch_size=args.batch_size, shuffle=False, num_workers=args.workers)
@@ -252,19 +281,9 @@ def main() -> None:
             probabilities.extend(batch_probabilities.cpu().tolist())
             actual.extend(labels.tolist())
     matrix = confusion_matrix(actual, predicted).tolist()
-    # Resolve class names safely even when test_data is torch.utils.data.Subset
-    base_dataset = test_data
-    while hasattr(base_dataset, "dataset") and not hasattr(base_dataset, "classes"):
-        base_dataset = base_dataset.dataset
-
-    class_names = getattr(base_dataset, "classes", None)
-
-    if not class_names:
-        raise RuntimeError(
-            "Unable to resolve class names from the underlying evaluation dataset."
-        )
-
-    class_names = list(class_names)
+    # Class names were already resolved before the training loop; re-resolve from
+    # the evaluation dataset so the reported order matches the test split.
+    class_names = resolve_class_names(test_data)
 
     metrics = {"accuracy": sum(a == b for a, b in zip(actual, predicted)) / len(actual), "balanced_accuracy": balanced_accuracy_score(actual, predicted), "macro_precision": precision_score(actual, predicted, average="macro", zero_division=0), "macro_recall": recall_score(actual, predicted, average="macro", zero_division=0), "macro_f1": f1_score(actual, predicted, average="macro", zero_division=0), "weighted_f1": f1_score(actual, predicted, average="weighted", zero_division=0), "per_class": classification_report(actual, predicted, target_names=class_names, output_dict=True, zero_division=0), "confusion_matrix": matrix, "expected_calibration_error": expected_calibration_error(actual, probabilities)}
     (args.out / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
@@ -272,6 +291,7 @@ def main() -> None:
     (args.out / "class_map.json").write_text(json.dumps(json.loads((args.root / "config/class_map.json").read_text(encoding="utf-8")), indent=2), encoding="utf-8")
     (args.out / "training_history.csv").write_text("epoch,train_loss,val_macro_f1\n" + "\n".join(f"{row['epoch']},{row['train_loss']},{row['val_macro_f1']}" for row in history) + "\n", encoding="utf-8")
     write_plots(args.out, history, matrix, class_names)
+    write_training_curves(args.out, history)
     (args.out / "calibration_metadata.json").write_text(json.dumps({"status": "NOT_CALIBRATED", "method": None, "expected_calibration_error": metrics["expected_calibration_error"]}, indent=2), encoding="utf-8")
     metadata = {"model_name": "SkinDisNet classifier", "model_version": args.out.name, "version": args.out.name, "architecture": config.get("model", "efficientnet_b0"), "dataset_name": "SkinDisNet", "dataset_version": "skindisnet_v1", "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(), "classes": class_names, "image_size": list(image_size), "normalization": normalize, "train_sample_count": len(train_data), "val_sample_count": len(val_data), "test_sample_count": len(test_data), "training_samples": len(train_data), "validation_samples": len(val_data), "test_samples": len(test_data), "split_strategy": config.get("split_policy"), "framework_versions": {"torch": torch.__version__}, "framework": "PyTorch", "evaluation_status": "EVALUATED", "metrics": metrics}
     (args.out / "model_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
