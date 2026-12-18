@@ -30,21 +30,25 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def _token(subject: str, token_type: str, expires: timedelta) -> str:
+def _token(subject: str, token_type: str, expires: timedelta, session_id: str) -> str:
     now = datetime.now(timezone.utc)
-    return jwt.encode({"sub": subject, "type": token_type, "jti": str(uuid4()), "iat": now, "exp": now + expires}, settings.secret_key, algorithm=ALGORITHM)
+    return jwt.encode(
+        {"sub": subject, "type": token_type, "sid": session_id, "jti": str(uuid4()), "iat": now, "exp": now + expires},
+        settings.secret_key,
+        algorithm=ALGORITHM,
+    )
 
 
-def create_access_token(user_id: str) -> str:
-    return _token(user_id, "access", timedelta(minutes=30))
+def create_access_token(user_id: str, session_id: str) -> str:
+    return _token(user_id, "access", timedelta(minutes=30), session_id)
 
 
 def hash_refresh_token(token: str) -> str:
     return sha256(token.encode("utf-8")).hexdigest()
 
 
-def create_refresh_token(user_id: str) -> tuple[str, str]:
-    token = _token(user_id, "refresh", timedelta(days=14))
+def create_refresh_token(user_id: str, session_id: str) -> tuple[str, str]:
+    token = _token(user_id, "refresh", timedelta(days=14), session_id)
     return token, hash_refresh_token(token)
 
 
@@ -52,11 +56,26 @@ def roles_for(user: User) -> set[str]:
     return {assignment.role.name for assignment in user.roles if assignment.role}
 
 
+def _naive_utc_now() -> datetime:
+    """UTC as a naive datetime, to match the `DateTime` columns.
+
+    SQLite drops the offset from `DateTime(timezone=True)`, so comparing against
+    an aware `datetime` raises; comparing against `datetime.utcnow()` would be
+    correct but is deprecated. One helper keeps the convention in one place.
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 def get_current_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> User:
     """Resolve the caller from a bearer header or an httpOnly access cookie.
 
     The `Authorization` header is still accepted so non-browser clients and the
     OpenAPI docs keep working; the cookie is what the web frontend uses.
+
+    The token carries the session id (`sid`) it was minted for, and that session
+    must still be live. Without this check a revoked session would keep working
+    until its access token expired, which would make "log out all devices" and
+    device revocation a promise rather than a mechanism.
     """
     from backend.app.api.cookies import read_access_token, verify_csrf
 
@@ -68,11 +87,27 @@ def get_current_user(request: Request, db: Annotated[Session, Depends(get_db)]) 
         payload = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
         if payload.get("type") != "access" or not payload.get("sub"):
             raise credentials_error
-        user = db.scalar(select(User).where(User.id == payload["sub"], User.is_active.is_(True)))
     except (JWTError, ValueError):
         raise credentials_error
+    session_id = payload.get("sid")
+    if not session_id:
+        raise credentials_error
+    session = db.scalar(
+        select(UserSession).where(
+            UserSession.id == session_id,
+            UserSession.user_id == payload["sub"],
+            UserSession.revoked_at.is_(None),
+        )
+    )
+    # An expired session is dead for every purpose, not just for refreshing.
+    if session is None or session.expires_at < _naive_utc_now():
+        raise credentials_error
+    user = db.scalar(select(User).where(User.id == payload["sub"], User.is_active.is_(True)))
     if user is None:
         raise credentials_error
+    # Exposed so routes can tell which session the caller is using without
+    # decoding the token a second time.
+    request.state.session_id = session.id
     # Only cookie-authenticated state-changing requests are exposed to CSRF.
     verify_csrf(request)
     return user

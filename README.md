@@ -26,7 +26,9 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 | Feature | Status | Evidence / note |
 |---|---|---|
 | Auth: register, login, refresh rotation, logout, current user | In progress | `tests/test_core_api.py`. No email/phone verification and no 2FA yet |
+| `frontend/app/sessions` device list | Done | Static page; the backend routes carry the RBAC and ownership checks |
 | httpOnly cookie auth + CSRF protection | Done | `backend/app/api/cookies.py`, `tests/test_cookies.py` (26 tests). `Bearer` headers still accepted |
+| Session and device management | Done | `backend/app/api/sessions.py`, `tests/test_sessions.py` (26 tests). Revoking a session kills its access tokens immediately |
 | Roles and server-side RBAC | In progress | `tests/test_rbac.py` — every privileged route is discovered from the route table and refused for a customer. Frontend has no role-aware navigation |
 | Audit logging for sensitive actions | Done | `backend/app/api/audit.py`, `tests/test_audit.py`. Credential-shaped keys are redacted before the row is written |
 | Account deletion and data export | Done | `backend/app/api/privacy.py`, `tests/test_privacy.py`. Deletion is a hard delete and requires the current password |

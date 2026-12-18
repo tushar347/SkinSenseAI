@@ -18,6 +18,8 @@ security problem, and do not include real user data in a report.
 - The web frontend authenticates with **httpOnly cookies**, so no script running on the page can read the access or refresh token. A `Bearer` header is still accepted for non-browser clients and takes precedence over the cookie.
 - The refresh cookie is path-scoped to `/api/v1/auth`, so the long-lived token is not attached to every API call.
 - Cookie-authenticated state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) must carry an `X-CSRF-Token` header matching a readable CSRF cookie. The header is compared in constant time. Header-authenticated requests are exempt, because a cross-origin page cannot set an `Authorization` header without a preflight the server controls.
+- Every access token carries the session it belongs to, and a request is refused when that session is revoked **or expired**. Revoking a session therefore takes effect on the next request rather than when the token happens to expire.
+- Users can list their signed-in devices and revoke one, all others, or every session. Revoking someone else's session id returns 404, so the endpoint cannot confirm that another user's session exists.
 - Role checks are enforced **server-side** on every protected route. The frontend only hides UI; it is never the authority.
 - Login is timing-equalized: an unknown email is verified against a dummy hash so response time does not reveal whether an account exists.
 
@@ -57,7 +59,8 @@ security problem, and do not include real user data in a report.
 - Security headers (CSP, HSTS, frame options).
 - `__Host-` cookie prefixes once the deployment is HTTPS-only.
 - Two-factor authentication for admin and seller accounts.
-- Session/device management, including "log out all devices".
+- Email/phone verification for new accounts.
+- A "new device signed in" notification (needs the M8 messaging adapters).
 - A formal threat-model review and an independent penetration test before launch.
 
 Until these are implemented, **do not deploy this system to production or expose

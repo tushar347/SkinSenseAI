@@ -45,6 +45,14 @@ class UserSession(TimestampMixin, Base):
     refresh_token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Device metadata, so a user can tell their own sessions apart and revoke the
+    # one they do not recognise. `ip_address` is display-only and comes from a
+    # header a client can spoof; it is never used for an access decision.
+    user_agent: Mapped[str | None] = mapped_column(String(300))
+    ip_address: Mapped[str | None] = mapped_column(String(64))
+    # Advanced when the session is created or rotated. It is deliberately NOT
+    # touched per request, which would mean a database write on every API call.
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     user: Mapped[User] = relationship(back_populates="sessions")
 
 

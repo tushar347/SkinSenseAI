@@ -8,6 +8,9 @@ marks the imported starting codebase, not a shipped product.
 ## [Unreleased]
 
 ### Added
+- **Session and device management** (`backend/app/api/sessions.py`). Users can list their signed-in devices and revoke one, all others, or every session. Access tokens carry the session they belong to, so revocation takes effect on the next request instead of when the token expires.
+- `frontend/app/sessions/page.tsx` — the device list, with per-device and bulk sign-out.
+- `alembic/versions/0004_session_devices.py` — `user_agent`, `ip_address` and `last_used_at` on `user_sessions`.
 - **httpOnly cookie authentication** (`backend/app/api/cookies.py`). The access and refresh tokens are no longer readable by JavaScript, so an XSS bug cannot hand over both credentials. The refresh cookie is path-scoped to `/api/v1/auth`.
 - **Double-submit CSRF protection.** Cookie-authenticated `POST`/`PUT`/`PATCH`/`DELETE` requests must carry an `X-CSRF-Token` header matching the readable CSRF cookie, compared in constant time. The token rotates on refresh.
 - `backend/app/api/rbac.py` — one typed dependency per role, with role requirements discoverable from the route table.
@@ -36,6 +39,10 @@ marks the imported starting codebase, not a shipped product.
 - `README.md` rewritten as a product README with an honest per-feature status table. The previous README is preserved in git history and in the backup folder.
 
 ### Fixed
+- **Revoking a session did not revoke it.** The row was marked `revoked_at`, but the access token already issued kept working until it expired. Tokens now carry a session id and the session must be live.
+- **An expired session still authenticated.** The expiry check existed only in `/auth/refresh`.
+- **`/api/v1/auth/logout` did nothing for a bearer caller.** It matched only on the refresh-token hash, which an `Authorization`-only request does not send. It now falls back to the access token's session id.
+- **Session ordering was ambiguous.** SQLite's `CURRENT_TIMESTAMP` has one-second resolution, so sessions created in the same second came back in an arbitrary order and the session cap evicted an arbitrary one.
 - **422 responses became 500s.** Pydantic v2 puts the original exception instance in `exc.errors()[i]["ctx"]`, which the JSON encoder cannot serialize.
 - **`Retry-After` was dropped on 429.** The global HTTP exception handler discarded the headers the raiser had set.
 - **SQLite foreign keys were silently off**, so deleting a user left orphaned scans, consents, orders, sessions and community rows.
@@ -45,9 +52,9 @@ marks the imported starting codebase, not a shipped product.
 ### Known issues
 - No servable model checkpoint exists; scans return mock results. No real dataset training run has been attempted.
 - The rate limiter is in-process and keyed by IP, which is unsafe behind Bangladeshi carrier NAT and wrong for multi-worker deployment.
-- `alembic/versions/0001_initial.py` and `0003_marketplace_community.py` build tables from live `Base.metadata` instead of explicit `op.create_table`, so a future model change would silently change what those migrations do.
+- `alembic/versions/0001_initial.py` and `0003_marketplace_community.py` build tables from live `Base.metadata` instead of explicit `op.create_table`, so a future model change silently changes what those migrations do. This is no longer hypothetical: `0004_session_devices` had to be written defensively because of it.
 - The frontend has no refresh-on-401 retry; an expired access cookie sends the user to `/login`.
-- No email/phone verification, no 2FA, no session/device management.
+- No email/phone verification and no 2FA.
 
 ## [v0.1.0-baseline] — 2026-12-19
 

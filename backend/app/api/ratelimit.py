@@ -24,6 +24,8 @@ LIMITS: dict[str, tuple[int, int]] = {
     # Irreversible, so the limit is deliberately tight.
     "account_delete": (3, 900),
     "account_export": (10, 900),
+    "session_revoke": (30, 300),
+    "session_revoke_all": (5, 900),
     "skin_scan": (20, 300),
     "scanner_inspect": (20, 300),
     "community_post": (10, 300),

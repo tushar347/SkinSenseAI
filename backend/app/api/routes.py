@@ -9,11 +9,12 @@ from sqlalchemy import select
 
 from ai.inference.quality import assess_image_quality
 from ai.inference.service import predict
-from backend.app.api.cookies import clear_auth_cookies, read_refresh_token, set_auth_cookies
+from backend.app.api.cookies import clear_auth_cookies, read_access_token, read_refresh_token, set_auth_cookies
 from backend.app.api.deps import CurrentUser, DbSession
 from backend.app.api.ratelimit import check as rate_limit_check
 from backend.app.api.ratelimit import client_key
 from backend.app.api.rbac import AdminUser
+from backend.app.api.sessions import enforce_session_cap
 from backend.app.api.uploads import safe_storage_key, sniff_image
 from backend.app.api.schemas import (
     ConsentResponse,
@@ -63,19 +64,60 @@ def user_response(user: User) -> UserResponse:
     return UserResponse(id=user.id, email=user.email, roles=sorted(roles_for(user)), is_active=user.is_active)
 
 
-def issue_tokens(db, user: User, response: Response) -> TokenResponse:
+def issue_tokens(db, user: User, response: Response, request: Request | None = None) -> TokenResponse:
     """Create a session and set the auth cookies.
 
     The tokens are still returned in the body for non-browser clients; the web
     frontend ignores them and relies on the httpOnly cookies instead.
+
+    Both tokens carry the session id they belong to, so revoking a session
+    invalidates its access tokens immediately instead of waiting for them to
+    expire. `request` is optional so existing callers that have no request in
+    scope still work; the device fields are then simply left empty.
     """
-    access_token = create_access_token(user.id)
-    refresh_token, refresh_hash = create_refresh_token(user.id)
-    session = UserSession(user_id=user.id, refresh_token_hash=refresh_hash, expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=14))
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    # The id is generated here rather than by the column default, because both
+    # tokens must carry it and they are minted before the row is flushed.
+    session = UserSession(
+        id=str(uuid4()),
+        user_id=user.id,
+        # Placeholder so the unique constraint holds until the real hash is set
+        # below; the row is not visible to any other transaction until commit.
+        refresh_token_hash=f"pending-{uuid4()}",
+        expires_at=now + timedelta(days=14),
+        user_agent=_user_agent(request),
+        ip_address=_client_ip(request),
+        last_used_at=now,
+    )
     db.add(session)
+    db.flush()
+    access_token = create_access_token(user.id, session.id)
+    refresh_token, refresh_hash = create_refresh_token(user.id, session.id)
+    session.refresh_token_hash = refresh_hash
+    db.commit()
+    enforce_session_cap(db, user.id)
     db.commit()
     set_auth_cookies(response, access_token, refresh_token)
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
+
+
+def _user_agent(request: Request | None) -> str | None:
+    """Trim the user agent to a display length. It is metadata, not an identity."""
+    if request is None:
+        return None
+    raw = request.headers.get("user-agent")
+    return raw[:300] if raw else None
+
+
+def _client_ip(request: Request | None) -> str | None:
+    """Display-only. `X-Forwarded-For` is client-controlled, so it is never
+    used for an access decision — only to help a user recognise a session."""
+    if request is None:
+        return None
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()[:64]
+    return request.client.host[:64] if request.client else None
 
 
 @router.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
@@ -91,7 +133,7 @@ def register(payload: RegisterRequest, request: Request, response: Response, db:
     db.add(Profile(user_id=user.id))
     db.commit()
     db.refresh(user)
-    return issue_tokens(db, user, response)
+    return issue_tokens(db, user, response, request)
 
 
 @router.post("/auth/login", response_model=TokenResponse)
@@ -105,7 +147,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: DbSes
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not verify_password(payload.password, user.password_hash) or not user.is_active:
         raise HTTPException(status_code=401, detail="Invalid email or password")
-    return issue_tokens(db, user, response)
+    return issue_tokens(db, user, response, request)
 
 
 @router.post("/auth/refresh", response_model=TokenResponse)
@@ -128,21 +170,58 @@ def refresh(request: Request, response: Response, db: DbSession, payload: Refres
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="User is unavailable")
     db.commit()
-    return issue_tokens(db, user, response)
+    return issue_tokens(db, user, response, request)
 
 
 @router.post("/auth/logout")
 def logout(request: Request, response: Response, db: DbSession, payload: RefreshRequest | None = None):
+    """Revoke the caller's session and clear the cookies.
+
+    Two ways in, because one of them is not enough on its own. A refresh token
+    (body or cookie) identifies the session by hash. A request authenticated by
+    an `Authorization` header alone carries no refresh token, so it is matched on
+    the `sid` claim of its access token instead — otherwise a bearer-only caller
+    would "log out" while its session stayed alive and its access token kept
+    working.
+    """
     refresh_token = read_refresh_token(request, payload.refresh_token if payload else None)
+    revoked = False
     if refresh_token:
         session = db.scalar(select(UserSession).where(UserSession.refresh_token_hash == hash_refresh_token(refresh_token), UserSession.revoked_at.is_(None)))
         if session:
             session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
-            db.commit()
+            revoked = True
+    if not revoked:
+        session_id = _session_id_from_access_token(request)
+        if session_id:
+            session = db.scalar(select(UserSession).where(UserSession.id == session_id, UserSession.revoked_at.is_(None)))
+            if session:
+                session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                revoked = True
+    if revoked:
+        db.commit()
     # Always clear the cookies, even when the session was already gone, so the
     # browser is not left holding a token the server no longer honours.
     clear_auth_cookies(response)
-    return {"success": True}
+    return {"success": True, "session_revoked": revoked}
+
+
+def _session_id_from_access_token(request: Request) -> str | None:
+    """Read `sid` off the caller's access token, if it carries a valid one.
+
+    This route is unauthenticated by design, so the token is decoded but never
+    trusted for identity — it is only used to find a session row to revoke. A
+    forged `sid` can at worst revoke a session whose id the attacker already
+    knows, which is no more than the revocation endpoint already allows.
+    """
+    token = read_access_token(request)
+    if not token:
+        return None
+    try:
+        decoded = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
+    except (JWTError, ValueError):
+        return None
+    return decoded.get("sid") if decoded.get("type") == "access" else None
 
 
 @router.get("/auth/me", response_model=UserResponse)

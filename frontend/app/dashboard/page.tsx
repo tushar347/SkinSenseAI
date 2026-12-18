@@ -70,6 +70,13 @@ export default function DashboardPage() {
           </p>
         </article>
         <article>
+          <span>SECURITY</span>
+          <h2>Signed-in devices</h2>
+          <p>
+            <a href="/sessions">Review and sign out devices</a>
+          </p>
+        </article>
+        <article>
           <span>STATUS</span>
           <h2>Local first</h2>
           <p>
