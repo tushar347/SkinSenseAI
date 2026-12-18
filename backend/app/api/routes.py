@@ -1,14 +1,18 @@
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 from jose import JWTError, jwt
 from sqlalchemy import select
 
 from ai.inference.quality import assess_image_quality
 from ai.inference.service import predict
 from backend.app.api.deps import CurrentUser, DbSession
+from backend.app.api.ratelimit import check as rate_limit_check
+from backend.app.api.ratelimit import client_key
+from backend.app.api.uploads import safe_storage_key, sniff_image
 from backend.app.api.schemas import (
     ConsentResponse,
     ConsentUpdate,
@@ -48,6 +52,9 @@ from backend.app.db.models import Brand, Consent, ImageQualityResult, Ingredient
 router = APIRouter(prefix="/api/v1")
 settings = get_settings()
 SAFETY_NOTICE = "This is an automated screening result based on visible image characteristics and is not a medical diagnosis."
+# Confidence bands. Kept here so the route and any future caller agree.
+CONFIDENCE_HIGH = 0.90
+CONFIDENCE_MODERATE = 0.75
 
 
 def user_response(user: User) -> UserResponse:
@@ -64,7 +71,8 @@ def issue_tokens(db, user: User) -> TokenResponse:
 
 
 @router.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, db: DbSession):
+def register(payload: RegisterRequest, request: Request, db: DbSession):
+    rate_limit_check("auth_register", client_key(request))
     email = payload.email.lower()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=409, detail="An account with this email already exists")
@@ -79,15 +87,22 @@ def register(payload: RegisterRequest, db: DbSession):
 
 
 @router.post("/auth/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: DbSession):
+def login(payload: LoginRequest, request: Request, db: DbSession):
+    rate_limit_check("auth_login", client_key(request))
     user = db.scalar(select(User).where(User.email == payload.email.lower()))
-    if user is None or not verify_password(payload.password, user.password_hash) or not user.is_active:
+    # Verify against a dummy hash when the account is unknown so that response
+    # time does not reveal whether an email is registered.
+    if user is None:
+        verify_password(payload.password, DUMMY_PASSWORD_HASH)
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    if not verify_password(payload.password, user.password_hash) or not user.is_active:
         raise HTTPException(status_code=401, detail="Invalid email or password")
     return issue_tokens(db, user)
 
 
 @router.post("/auth/refresh", response_model=TokenResponse)
-def refresh(payload: RefreshRequest, db: DbSession):
+def refresh(payload: RefreshRequest, request: Request, db: DbSession):
+    rate_limit_check("auth_refresh", client_key(request))
     try:
         decoded = jwt.decode(payload.refresh_token, settings.secret_key, algorithms=[ALGORITHM])
         if decoded.get("type") != "refresh" or not decoded.get("sub"):
@@ -197,26 +212,71 @@ def update_consent(consent_type: str, payload: ConsentUpdate, user: CurrentUser,
     return consent
 
 
+CLASS_LABELS = json.loads(Path("config/class_map.json").read_text(encoding="utf-8"))
+# Hashed once at import so an unknown-email login costs the same as a known one.
+DUMMY_PASSWORD_HASH = hash_password("timing-equalisation-placeholder")
+
+
+def consent_granted(db, user_id: str, consent_type: str) -> bool:
+    """True only when the user has an explicit granted row for this purpose."""
+    return db.scalar(
+        select(Consent).where(
+            Consent.user_id == user_id,
+            Consent.consent_type == consent_type,
+            Consent.granted.is_(True),
+        )
+    ) is not None
+
+
+def history_consent_granted(db, user_id: str) -> bool:
+    return consent_granted(db, user_id, "IMAGE_HISTORY_STORAGE")
+
+
+def confidence_category(top_score: float) -> str:
+    """Single source of truth for the reported confidence band."""
+    if top_score >= CONFIDENCE_HIGH:
+        return "HIGH"
+    if top_score >= CONFIDENCE_MODERATE:
+        return "MODERATE"
+    return "LOW"
+
+
 def scan_response(scan: SkinScan) -> ScanResponse:
     quality = ImageQualityResponse.model_validate(scan.quality) if scan.quality else None
     prediction = scan.prediction
     scores = prediction.scores if prediction else {}
     top_score = max(scores.values(), default=0.0)
-    confidence = "HIGH" if top_score >= 0.90 else "MODERATE" if top_score >= 0.75 else "LOW"
-    predicted_class = max(scores, key=scores.get) if scores else None
-    return ScanResponse(scan_id=scan.id, status=scan.status, quality=quality, message=scan.message, model_version=scan.model_version, model_name="SkinDisNet classifier", predicted_class=predicted_class, mock=scan.is_mock, observations=prediction.observations if prediction else [], probabilities=scores, safety_notice=scan.safety_notice, created_at=scan.created_at, confidence_category=confidence)
+    top_code = max(scores, key=scores.get) if scores else None
+    return ScanResponse(
+        scan_id=scan.id,
+        status=scan.status,
+        quality=quality,
+        message=scan.message,
+        model_version=scan.model_version,
+        model_name="SkinDisNet classifier",
+        predicted_class=top_code,
+        predicted_class_label=CLASS_LABELS.get(top_code) if top_code else None,
+        mock=scan.is_mock,
+        observations=prediction.observations if prediction else [],
+        probabilities=scores,
+        safety_notice=scan.safety_notice,
+        created_at=scan.created_at,
+        confidence_category=confidence_category(top_score),
+    )
 
 
 @router.post("/skin/scan", response_model=ScanResponse)
 async def scan_skin(image: UploadFile = File(...), user: CurrentUser = None, db: DbSession = None):
+    rate_limit_check("skin_scan", client_key(user_id=user.id))
     consent = db.scalar(select(Consent).where(Consent.user_id == user.id, Consent.consent_type == "SCAN_PROCESSING", Consent.granted.is_(True)))
     if consent is None:
         raise HTTPException(status_code=403, detail="SCAN_PROCESSING consent is required")
-    if image.content_type not in {"image/jpeg", "image/png", "image/webp"}:
-        raise HTTPException(status_code=400, detail="Upload a JPEG, PNG, or WebP image")
     image_bytes = await image.read(settings.max_upload_bytes + 1)
     if len(image_bytes) > settings.max_upload_bytes:
         raise HTTPException(status_code=413, detail="The uploaded image exceeds the configured size limit")
+    sniffed = sniff_image(image_bytes)
+    if sniffed is None:
+        raise HTTPException(status_code=400, detail="Upload a JPEG, PNG, or WebP image")
     try:
         quality = assess_image_quality(image_bytes)
     except ValueError as exc:
@@ -229,11 +289,11 @@ async def scan_skin(image: UploadFile = File(...), user: CurrentUser = None, db:
     db.flush()
     db.add(ImageQualityResult(scan_id=scan.id, accepted=quality.accepted, issues=quality.issues, width=quality.width, height=quality.height, brightness=quality.brightness, blur_score=quality.blur_score))
     db.add(SkinPrediction(scan_id=scan.id, status=status_value, observations=prediction.observations if prediction else [], scores=prediction.scores if prediction else {}))
-    if settings.store_scan_images and quality.accepted:
+    if settings.store_scan_images and quality.accepted and history_consent_granted(db, user.id):
         settings.local_storage_path.mkdir(parents=True, exist_ok=True)
-        storage_key = f"{uuid4()}{Path(image.filename or '').suffix.lower()}"
+        storage_key = f"{uuid4()}{safe_storage_key(image_bytes, image.filename)}"
         (settings.local_storage_path / storage_key).write_bytes(image_bytes)
-        db.add(ScanImage(scan_id=scan.id, storage_key=storage_key, content_type=image.content_type))
+        db.add(ScanImage(scan_id=scan.id, storage_key=storage_key, content_type=sniffed.content_type))
     db.commit()
     db.refresh(scan)
     return scan_response(scan)

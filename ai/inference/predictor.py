@@ -2,6 +2,7 @@ import json
 from abc import ABC, abstractmethod
 from pathlib import Path
 
+from ai.inference.preprocessing import build_eval_transform
 from ai.inference.schemas import PredictionResult, UncertaintyConfig
 
 
@@ -42,7 +43,7 @@ class TorchSkinPredictor(BaseSkinPredictor):
         try:
             import torch
             from PIL import Image
-            from torchvision import models, transforms
+            from torchvision import models
 
             metadata = json.loads(self.metadata_path.read_text(encoding="utf-8"))
             if metadata.get("evaluation_status") not in (None, "EVALUATED"):
@@ -73,7 +74,8 @@ class TorchSkinPredictor(BaseSkinPredictor):
             self._model.load_state_dict(checkpoint.get("model", checkpoint), strict=True)
             self._model.eval()
             image_size = tuple(metadata.get("image_size", [224, 224]))
-            self._transform = transforms.Compose([transforms.Resize(image_size), transforms.ToTensor(), transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])])
+            # Shared with training so the two paths cannot drift apart.
+            self._transform = build_eval_transform(image_size)
             self._image_type = Image
             self._torch = torch
             self._model_version = metadata.get("version", "unversioned")

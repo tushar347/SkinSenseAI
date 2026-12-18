@@ -54,6 +54,7 @@ build/
 *.egg-info/
 frontend/out/
 frontend/.turbo/
+*.tsbuildinfo
 
 # Logs and editor/OS noise.
 logs/
