@@ -94,6 +94,7 @@ class ScanResponse(BaseModel):
     model_version: str
     model_name: str = "SkinDisNet classifier"
     predicted_class: str | None = None
+    predicted_class_label: str | None = None
     mock: bool
     observations: list[str] = Field(default_factory=list)
     probabilities: dict[str, float] = Field(default_factory=dict)

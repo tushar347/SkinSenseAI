@@ -1,12 +1,21 @@
-"""Seed clearly labeled development-only data."""
+"""Seed clearly labeled development-only data.
+
+This script creates four accounts with a known password and a small sample
+catalog. Both are useful in development and dangerous anywhere else, so `seed()`
+refuses to run unless ``APP_ENV=development``. The password may be overridden with
+``DEV_SEED_PASSWORD`` so a shared development machine does not have to rely on
+the shipped constant.
+"""
 
 from sqlalchemy import select
 
 from backend.app.auth import assign_role, hash_password
+from backend.app.core.config import get_settings
 from backend.app.db.models import Brand, Ingredient, IngredientAlias, IngredientRule, Product, ProductCategory, ProductIngredient, User
 from backend.app.db.session import SessionLocal
 
 
+# SAMPLE / FAKE credential. Development only; see the guard in `seed()`.
 DEVELOPMENT_PASSWORD = "SkinSense-Dev-Only-2026!"
 DEVELOPMENT_USERS = {
     "admin@skinsense.local": "ADMIN",
@@ -26,11 +35,18 @@ def get_or_create(db, model, **values):
 
 
 def seed() -> None:
+    settings = get_settings()
+    if not settings.is_development:
+        raise RuntimeError(
+            "Refusing to seed development accounts outside development. "
+            "Set APP_ENV=development, or use a real provisioning path."
+        )
+    password = settings.dev_seed_password or DEVELOPMENT_PASSWORD
     with SessionLocal() as db:
         for email, role in DEVELOPMENT_USERS.items():
             user = db.scalar(select(User).where(User.email == email))
             if user is None:
-                user = User(email=email, password_hash=hash_password(DEVELOPMENT_PASSWORD))
+                user = User(email=email, password_hash=hash_password(password))
                 db.add(user)
                 db.flush()
             assign_role(db, user, role)
@@ -56,7 +72,7 @@ def seed() -> None:
                 get_or_create(db, ProductIngredient, product_id=product.id, ingredient_id=ingredient.id)
         db.commit()
     print("Seeded DEVELOPMENT ONLY data.")
-    print(f"Development password for all seeded accounts: {DEVELOPMENT_PASSWORD}")
+    print("Development password for all seeded accounts: set by DEV_SEED_PASSWORD, or the shipped default.")
 
 
 if __name__ == "__main__":

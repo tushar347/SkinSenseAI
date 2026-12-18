@@ -2,14 +2,28 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
+from backend.app.api import password_reset
+
+
+class _CapturingSender:
+    def __init__(self) -> None:
+        self.tokens: list[str] = []
+
+    def send(self, email: str, token: str) -> None:
+        self.tokens.append(token)
+
 
 def test_password_reset_changes_password(client) -> None:
     test_client, _ = client
+    sender = _CapturingSender()
+    password_reset.set_reset_sender(sender)
     register = test_client.post("/api/v1/auth/register", json={"email": "reset@example.com", "password": "password123"})
     assert register.status_code == 201
     request = test_client.post("/api/v1/auth/forgot-password", json={"email": "reset@example.com"})
     assert request.status_code == 200
-    token = request.json()["reset_token"]
+    # The token is never in the response; it is only available to the sender.
+    assert "reset_token" not in request.json()
+    token = sender.tokens[-1]
     assert test_client.post("/api/v1/auth/reset-password", json={"token": token, "password": "newpassword123"}).status_code == 200
     assert test_client.post("/api/v1/auth/login", json={"email": "reset@example.com", "password": "newpassword123"}).status_code == 200
 
