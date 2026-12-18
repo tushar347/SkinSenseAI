@@ -1,0 +1,210 @@
+# Roadmap
+
+Modules M0–M11. Each module lists its goal, its tasks, and a **done-when** checklist.
+Status vocabulary used throughout this repository:
+
+| Status | Meaning |
+|---|---|
+| **Done** | Implemented and verified by a test or a command in this repo. |
+| **Partial** | Exists but is incomplete or unverified. |
+| **Mock-only** | Works only against a mock adapter; no real provider is wired. |
+| **Planned** | Not started. Described here so the intent is recorded. |
+
+Nothing in this document should be read as a claim that the product is complete.
+
+---
+
+## M0 — Foundation
+
+**Goal:** make the existing system safe and honest enough to build on. The training
+script currently cannot finish a run, no real model can be served, and several
+security defaults are unsafe outside local development.
+
+Tasks
+- Fix the `class_names` ordering bug in `ai/training/train.py` and audit train/eval for similar ordering bugs.
+- Prove a tiny smoke run reaches `COMPLETED` and writes `model_metadata.json` plus a checkpoint.
+- Add a test that training preprocessing and inference preprocessing agree (resize, normalization, class order).
+- Load a real model when `AI_MODEL_PATH` is valid; otherwise return an explicit `mock: true` flag so the UI can never present a fake result as real.
+- Wire model-registry activation into inference.
+- Security: refuse the default JWT secret outside dev; stop returning password-reset tokens in responses; rate-limit login/register/reset/scan; enforce `IMAGE_HISTORY_STORAGE` consent before saving images; validate uploads (content sniffing, size limits, safe filenames); make the dev seed password dev-only.
+- Structured logging, request IDs, a global error format, health endpoints.
+- Frontend: send the auth header from `/skin-check`; add `/routine` and `/about`.
+
+Done when
+- [ ] A smoke training run reaches `COMPLETED` and emits `model_metadata.json` + `model.pt`.
+- [ ] `pytest` passes, including the new preprocessing-parity test.
+- [ ] `/api/v1/skin/scan` returns `mock: true` when no model is configured and a real prediction when one is.
+- [ ] Starting the app with `APP_ENV=production` and the default secret fails fast.
+- [ ] No endpoint returns a password-reset token when `APP_ENV != development`.
+- [ ] `/skin-check`, `/routine` and `/about` all work in the browser.
+
+## M1 — Identity, roles, security
+
+**Goal:** one user table with real role separation and the security controls a
+production service needs.
+
+Tasks
+- One user table; roles customer, seller, admin (+ optional staff/moderator). Separate login pages (`/login`, `/seller/login`, `/admin/login`) on one auth backend.
+- RBAC dependencies/middleware with a test for every protected route.
+- Email/phone verification (mock senders), password reset, session/device management.
+- Optional 2FA for admin and seller.
+- CSRF protection.
+- Audit log table wired to sensitive actions.
+- Account deletion and data export.
+
+Done when
+- [ ] Every protected route has an RBAC test that fails without the role.
+- [ ] Sensitive actions (login, consent change, scan delete, role change, model activation) write audit rows.
+- [ ] A user can export their data and delete their account, including stored images.
+
+## M2 — Customer experience
+
+**Goal:** the customer-facing product, in Bangla and English, with a design system
+that is clean, friendly and accessible.
+
+Tasks
+- Design system: blush pink, lavender, cream; rounded cards; soft shadows; micro-animations; assistant mascot placeholder; skeleton loaders; empty/error states; accessibility basics; mobile-first.
+- Pages: onboarding, scan, result, routine, product browse/detail, cart, checkout, orders + tracking, wishlist, reviews, profile, notifications, community.
+- i18n via JSON dictionaries (en + bn). Machine-translated Bangla strings carry a comment marking them for human review.
+
+Done when
+- [ ] Every listed page renders with a loading state, an empty state and an error state.
+- [ ] Language toggle switches all visible strings; untranslated keys are impossible to ship silently.
+- [ ] Every skin result shows a "not a medical diagnosis" notice.
+
+## M3 — AI model suite
+
+**Goal:** each capability is a service module with an interface, loader,
+preprocessing, inference, calibration, tests, a model card in `docs/models/<name>.md`,
+a registry entry, and a mock fallback that is flagged in the API response.
+
+- **M3.1** Capture quality gate: single face present, blur, lighting, occlusion, angle, resolution; user-friendly fix hints. Classical CV or a pretrained detector. **No recognition, no identity matching, no face embeddings.**
+- **M3.2** Not-skin / out-of-distribution rejection (non-face, screenshots, heavy filters).
+- **M3.3** Skin type classifier (oily, dry, combination, normal, sensitive) with calibrated confidence and abstention ("not sure — answer the questionnaire").
+- **M3.4** Skin concern detector, multi-label (acne, pigmentation/dark spots, redness, dark circles, wrinkles, pores, texture). Reuse the existing SkinDisNet model where suitable and document the class mapping.
+- **M3.5** Skin tone + lighting estimator (Fitzpatrick-style) for fairness evaluation, shade-aware recommendations and lighting correction. Never presented as a judgement of the user.
+- **M3.6** Ingredient OCR + parser (image → text → normalized INCI list) behind an OCR adapter (mock + real). Ingredient knowledge base with function, irritancy, comedogenicity, conflicts, pregnancy/sensitivity flags, each with source and confidence fields.
+- **M3.7** Product suitability engine: Good / Okay / Avoid with explanations (skin type, concerns, sensitivities, allergies, climate).
+- **M3.8** Recommendation engine: hybrid rules + content similarity, budget filter, Bangladesh availability, seller rating, diversity.
+- **M3.9** Routine engine: AM/PM steps, layering order, ingredient conflict checks, weekly schedule; adapts to feedback and progress.
+- **M3.10** Progress tracking: compare scans over time using the same quality gate; trend charts; no medical claims.
+- **M3.11** AI agent: LLM adapter (mock + real via env), RAG over a curated knowledge base (`docs/knowledge/*.md`, admin-editable), tools `get_skin_profile`, `get_routine`, `search_products`, `check_ingredients`, `get_weather_tip`, `track_progress`. Guardrails: no diagnosis, "see a dermatologist" escalation triggers (severe pain, spreading rash, bleeding or changing moles, …), scope limits, prompt-injection defences (tool outputs and user text are data, not instructions), per-user rate limits, full tool-call logging.
+- **M3.12** Weather → skincare tip engine (rules + mock weather), run by the daily scheduler.
+- **M3.13** Community safety: toxicity/spam filter (rules + adapter); fake-review and counterfeit-listing heuristics feeding the admin moderation queue.
+- **M3.14** Data + training pipeline — **tooling only; no dataset downloads; smoke-train only**:
+  - dataset registry (source, license, consent status, class counts, per-skin-tone counts) that rejects records lacking consent or license information;
+  - consented, revocable, deletable in-app data contribution flow, and an admin labeling queue for expert review with inter-annotator agreement tracking;
+  - splits by **person**, never by image; duplicate/near-duplicate detection across splits;
+  - reproducible training (seeds, versioned configs, class weighting, phone-photo augmentation, early stopping, resumable checkpoints);
+  - evaluation harness: per-class precision/recall/F1, confusion matrix, calibration (ECE), per-skin-tone and per-lighting breakdowns, abstention rate, a fixed golden set;
+  - release gate: a model cannot be activated unless it passes the thresholds in `config/eval_gates.yaml` — **those thresholds are placeholders for the owner to set**;
+  - model registry with versions, model cards, shadow mode, rollback, drift monitoring, retraining job definition.
+
+Done when
+- [ ] Every M3 service has an interface, a loader, tests, a model card and a registry entry.
+- [ ] Every M3 response that came from a mock is flagged in the payload.
+- [ ] No face recognition, identity matching or face-embedding storage exists anywhere in the codebase.
+- [ ] Activation is blocked unless `config/eval_gates.yaml` passes.
+
+## M4 — Marketplace
+
+**Goal:** an open marketplace for Bangladesh with customers, sellers and admin.
+
+Tasks
+- Seller onboarding with KYC fields (documents in private storage), admin approval, storefronts.
+- Products: variants, stock, images, pricing, categories, ingredient lists, authenticity declaration, approval queue.
+- Cart, checkout, orders with a state machine (pending, paid, packed, shipped, delivered, cancelled, returned, refunded), multi-seller order splitting.
+- Payment adapter: sandbox/mock for bKash, Nagad, an SSLCommerz-style gateway, and Cash on Delivery; webhook signature verification and idempotency; **never store card data**.
+- Shipping adapter (mock courier), delivery zones and fees.
+- Commission, seller wallet, payout ledger (double-entry style, immutable records), refunds, returns, disputes.
+- Verified-purchase reviews, report-product/report-seller, counterfeit-report flow, search + filters (Postgres full-text first), coupons/promotions.
+
+Done when
+- [ ] The order state machine rejects every illegal transition (tested).
+- [ ] Ledger entries are immutable and balanced (tested).
+- [ ] Payment webhooks are signature-verified and idempotent (tested against the mock provider).
+
+## M5 — Seller portal
+
+**Goal:** sellers can run their shop without touching the database.
+
+Tasks
+- Dashboard (sales, orders, stock alerts), product CRUD, order fulfilment, returns handling, payout statements, reviews inbox, store settings, analytics.
+
+Done when
+- [ ] Every seller action is reachable in the UI and gated by the seller role server-side.
+
+## M6 — Admin portal
+
+**Goal:** one place to operate the business.
+
+Tasks
+- KPI dashboard, user/seller management, seller + product approvals, orders/disputes/refunds, commission settings, category + ingredient management, moderation queue, notification campaigns, AI model registry/activation + labeling queue, audit log viewer, system health.
+
+Done when
+- [ ] Every admin action is RBAC-gated and audited.
+
+## M7 — Community
+
+**Goal:** a community that is safe by default.
+
+Tasks
+- Profiles, skin-type groups, posts, comments, likes, follows, expert badges, reporting, moderation tools, rate limits, spam/abuse controls. **Sensitive skin data is private by default.**
+
+Done when
+- [ ] No skin scan data is visible to another user without an explicit, revocable choice.
+
+## M8 — Notifications and weather
+
+**Goal:** timely, opt-in, location-aware tips.
+
+Tasks
+- Weather adapter (mock + real via env): temperature, humidity, UV, AQI, caching.
+- Notification preferences, scheduler + background worker, push/email/SMS adapters (mock).
+- Product-photo upload endpoint under consent rules.
+
+Done when
+- [ ] Notifications respect per-channel preferences and can be turned off entirely.
+- [ ] Weather tips degrade to "unavailable" rather than inventing data.
+
+## M9 — Production and deployment
+
+**Goal:** a deployable system, with honest documentation of what is and is not ready.
+
+Tasks
+- Dockerfiles (backend, frontend), docker-compose (PostgreSQL, Redis, worker, reverse proxy Nginx/Caddy), healthchecks, dev/staging/prod env templates.
+- Storage adapter: local disk in dev, S3-compatible in prod. DB backup/restore scripts, migration process, dev-only seed script.
+- Hardening: CORS, security headers, secrets management, rate limits, dependency audit (offline tools). Observability: log format, error-tracking hook, basic metrics.
+- Docs: `DEPLOYMENT.md` (step-by-step VPS), `RUNBOOK.md`, API docs, `LAUNCH_CHECKLIST.md`.
+
+Done when
+- [ ] `docker compose config` validates and every service has a healthcheck.
+- [ ] A fresh database can be migrated and seeded from scratch.
+
+## M10 — Quality
+
+**Goal:** enough automated coverage to change code without fear.
+
+Tasks
+- Backend unit + integration tests: auth, RBAC, orders, payments (mock), ledger, consent, AI gates.
+- Frontend type-check, lint, and a few E2E smoke flows where feasible.
+- Coverage notes recorded in `.claude-context/PROGRESS.md`.
+
+Done when
+- [ ] The full backend suite passes.
+- [ ] Frontend type-check and build pass.
+
+## M11 — Completeness audit
+
+**Goal:** measure reality, then list what only the owner or a human expert can do.
+
+Run at the end of every session, and fully before any launch.
+
+1. Build `docs/TRACEABILITY.md`: every requirement in `VISION.md` and the master prompt → implementing files, tests, status (Done / Partial / Mock-only / Missing), evidence (test name or command).
+2. For each portal (customer, seller, admin) list every page and API route and verify a working path, a loading state, an error state and an RBAC test.
+3. Run: full backend tests, frontend type-check + build, migrations on a fresh DB, docker-compose config validation, offline dependency audit, secrets scan.
+4. Compute completeness **only** from the table: done / total, with partial and mock-only reported separately.
+5. Write `docs/LAUNCH_BLOCKERS.md`: everything only the owner can do (merchant accounts, legal review, regulatory checks for cosmetics and face-photo handling in Bangladesh, courier contracts, real consented datasets and expert labeling, domain/server, brand assets) and everything needing a human expert (dermatologist review of recommendations and escalation rules, security penetration test).
+
+Done when
+- [ ] `docs/TRACEABILITY.md` and `docs/LAUNCH_BLOCKERS.md` exist and match the code.

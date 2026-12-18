@@ -1,3 +1,207 @@
+# SkinSense AI
+
+**AI skin analysis, personalized routines and an open skincare marketplace — built for Bangladesh.**
+
+> ⚠️ **SkinSense is not a medical diagnosis product.** Every skin result shows a
+> "not a medical diagnosis" notice. Screening results may be uncertain or
+> unavailable and must never replace evaluation by a qualified professional.
+
+---
+
+## Vision
+
+Most skincare advice is written for skin types and climates that do not match
+Bangladesh: high humidity, strong UV, monsoon swings, and skin tones that public
+dermatology datasets under-represent. SkinSense aims to give people here a calm,
+honest way to understand their own skin, build a routine that fits their climate
+and budget, check products before buying them, and buy from local sellers — while
+being explicit about uncertainty instead of pretending to be a doctor.
+
+## Feature status
+
+Status vocabulary: **Done** = implemented and verified by a test or command in this repo ·
+**In progress** = partially implemented · **Mock-only** = works only against a mock adapter ·
+**Planned** = not started.
+
+| Feature | Status | Evidence / note |
+|---|---|---|
+| Auth: register, login, refresh rotation, logout, current user | In progress | `tests/test_core_api.py`. Dev-only defaults; hardening is M0 |
+| Roles and server-side RBAC | In progress | Admin/research/seller/moderator checks exist; not every protected route has a test yet |
+| Per-purpose consent (scan, image history, research training) | In progress | `tests/test_core_api.py`; image-history consent is not yet enforced |
+| Skin scan with quality gate and persistence | In progress | `tests/test_core_api.py`, `tests/test_quality.py`. Returns **mock** results today |
+| Real model inference | Planned | No servable checkpoint exists; blocked by the training bug in M0 |
+| Six-class SkinDisNet training pipeline | In progress | `ai/training/train.py` — currently cannot finish a run |
+| Dataset and model registry | In progress | `tests/test_manifest_validation.py`; activation not wired to inference |
+| Product catalog, ingredients, owned products | In progress | `tests/test_core_api.py` |
+| Deterministic routine output | In progress | `/api/v1/routine`; frontend page is Planned |
+| Product scanner (barcode + OCR) | Mock-only | `OCR_UNAVAILABLE` unless OCR libraries are installed |
+| Marketplace cart, checkout, orders | Mock-only | `MockPaymentProvider`; no real gateway |
+| Community posts, comments, reports | In progress | Basic routes; moderation tooling is Planned |
+| Notifications | In progress | Read-only list; no scheduler, no delivery adapters |
+| Weather tips | Mock-only | Provider always returns "unavailable" |
+| AI skincare assistant | Planned | Explanation layer exists but no route calls it |
+| Seller onboarding, KYC, payouts | Planned | Only a minimal seller application exists |
+| Admin portal | In progress | Summary + read endpoints; approvals and moderation are Planned |
+| Bangla + English UI | Planned | i18n dictionaries are M2 |
+| Design system | Planned | M2 |
+| Production deployment | Planned | See `docs/DEPLOYMENT.md` — **not production-ready** |
+
+**No feature in this table should be read as complete.** The measured audit lives in
+`docs/TRACEABILITY.md` (built in M11).
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Python 3.12, FastAPI, Uvicorn, Pydantic v2 |
+| Data | SQLAlchemy 2.0, Alembic; SQLite by default, PostgreSQL optional |
+| Auth | Argon2 password hashing, JWT access tokens, hashed rotating refresh tokens |
+| AI | PyTorch, torchvision, scikit-learn, Pillow |
+| Frontend | Next.js 15 (App Router), React 19, TypeScript |
+| Ops | Docker, docker-compose |
+
+## Architecture
+
+```mermaid
+flowchart TD
+    U["Browser"] --> FE["Next.js 15 App Router"]
+    FE -->|"Bearer JWT"| API["FastAPI modular monolith"]
+    API --> AUTH["Auth, RBAC, consent"]
+    API --> SCAN["Scan: quality gate → predictor"]
+    API --> CAT["Catalog, owned products, routine"]
+    API --> MKT["Marketplace, community, seller, notifications"]
+    API --> REG["Research + model registry"]
+    API --> DB[("PostgreSQL<br/>SQLite fallback")]
+    API --> PRIV[("Private image storage<br/>never public")]
+    SCAN --> PRED["ai/inference<br/>mock or Torch predictor"]
+    MKT --> ADP["Adapters: payments, shipping,<br/>weather, messaging, OCR, LLM<br/>(mock by default)"]
+    TRAIN["Training process<br/>ai/training — separate from the web server"] -.->|"artifacts"| PRED
+    TRAIN -.->|"registry"| REG
+```
+
+Full detail, including the AI pipeline and the adapter table, is in
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Folder structure
+
+```
+backend/app/          FastAPI app: main.py, auth.py, api/, db/, and feature modules
+  api/                routes.py (core), research, admin, model_registry, password_reset
+  db/                 models.py (33 tables), base, session, seed
+  marketplace/ community/ seller/ notifications/ weather/ scanner/
+ai/
+  inference/          predictor boundary, quality gate, schemas
+  training/           manifest-guarded PyTorch trainer
+  llm/                optional explanation layer (unused by the API today)
+  registry/           register a trained artifact in model_versions
+config/               class_map.json, training_config.json, schema_definition.json
+manifests/            audited split manifests (metadata only)
+reports/              dataset audit reports
+scripts/              validate / materialize / train / import registry
+alembic/              migrations
+tests/                pytest suite
+frontend/             Next.js App Router app + lib/api.ts
+docs/                 roadmap, architecture, branching, deployment, security, AI strategy
+docker/               backend Dockerfile
+```
+
+## Quick start
+
+**Requirements:** Python 3.12 (the stack is installed for 3.12 in this environment),
+Node.js 20+, and optionally Docker.
+
+```powershell
+# 1. Backend
+py -3.12 -m pip install -r requirements.txt
+copy .env.example .env        # then edit values locally — never commit .env
+py -3.12 -m alembic upgrade head
+py -3.12 -m backend.app.db.seed     # development-only accounts + sample catalog
+py -3.12 -m uvicorn backend.app.main:app --reload --port 8000
+
+# 2. Frontend (second terminal)
+cd frontend
+npm install
+npm run dev                   # http://localhost:3000
+
+# 3. Tests
+py -3.12 -m pytest -q
+```
+
+Backend API docs: <http://localhost:8000/docs>. Health: <http://localhost:8000/api/v1/health>.
+
+Docker (optional): `docker compose up --build` — PostgreSQL + backend. See
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for its current limitations.
+
+### Environment variables
+
+Names only; values live in your own `.env`. `.env.example` holds safe placeholders.
+
+`APP_ENV`, `DATABASE_URL`, `SECRET_KEY`, `FRONTEND_URL`, `DEV_MOCK_AI`,
+`STORE_SCAN_IMAGES`, `LOCAL_STORAGE_PATH`, `AI_MODEL_PATH`, `AI_MODEL_VERSION`,
+`OLLAMA_ENABLED`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `MAX_UPLOAD_BYTES`,
+`NEXT_PUBLIC_API_URL`.
+
+### Development accounts
+
+`python -m backend.app.db.seed` creates clearly labeled **development-only**
+accounts: `admin@skinsense.local`, `user@skinsense.local`, `seller@skinsense.local`,
+`researcher@skinsense.local`. The seed command prints the development password.
+**Never use these credentials outside local development.**
+
+## Roadmap
+
+Twelve modules, M0 → M11, in [`docs/ROADMAP.md`](docs/ROADMAP.md). Summary:
+
+| Module | Focus |
+|---|---|
+| M0 | Foundation: unblock training, real inference, security defaults, logging |
+| M1 | Identity, roles, RBAC, verification, 2FA, CSRF, audit, deletion/export |
+| M2 | Customer experience: design system, all customer pages, Bangla + English |
+| M3 | AI model suite (14 capabilities), each with tests, model card and registry entry |
+| M4 | Marketplace: KYC, catalog, order state machine, payments, shipping, ledger |
+| M5 | Seller portal |
+| M6 | Admin portal |
+| M7 | Community |
+| M8 | Notifications and weather |
+| M9 | Production and deployment |
+| M10 | Quality: test coverage, type-check, smoke flows |
+| M11 | Completeness audit: traceability, launch blockers |
+
+## Branching
+
+`main` (stable) ← `develop` (integration) ← `feature/<module>-<name>`, `fix/<name>`, `docs/<name>`.
+Conventional Commits, small logical commits, `--no-ff` merges into `develop`.
+Never force push, never rewrite history, never push to `main` after the baseline.
+Full rules: [`docs/BRANCHING.md`](docs/BRANCHING.md).
+
+## Documentation
+
+| Document | Purpose |
+|---|---|
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Modules M0–M11 with done-when checklists |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Components, data flow, roles, AI pipeline, adapters |
+| [`docs/BRANCHING.md`](docs/BRANCHING.md) | Branch model and commit rules |
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Current state, planned topology, pre-deploy gate |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | Public-safe security and privacy policy |
+| [`docs/AI_DATA_STRATEGY.md`](docs/AI_DATA_STRATEGY.md) | Datasets, model suite, fairness, guardrails |
+| [`CHANGELOG.md`](CHANGELOG.md) | Change history |
+
+## Legal
+
+Terms, Privacy, Returns, Seller Agreement and consent texts in this repository are
+**placeholders marked "NEEDS LAWYER REVIEW"** and are not legal advice.
+
+## License
+
+All rights reserved (license TBD).
+
+---
+
+## Previous version of this README (preserved verbatim, 2026-12-19)
+
+The original README was replaced with the product README above. Its full text is kept here, and it also remains in git history (`chore: initial project baseline`) and in the backup folder.
+
+````markdown
 # SkinSense AI 2.0
 
 SkinSense is a locally runnable, research-oriented skin-awareness MVP. It preserves the existing SkinDisNet and DDI registry work and adds a FastAPI/SQLAlchemy backend, explicit consent, authentication/RBAC, persisted scans, products, owned products, deterministic routine output, registry APIs, and a Next.js shell.
@@ -121,3 +325,4 @@ The implementation boundary is tracked in [docs/IMPLEMENTATION_STATUS.md](docs/I
 ## Future proprietary SkinSense data
 
 Use `manifests/skinsense_proprietary_template.csv` and enforce patient-level splitting plus explicit training consent.
+````
