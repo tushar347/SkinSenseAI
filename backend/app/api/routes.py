@@ -12,6 +12,7 @@ from ai.inference.service import predict
 from backend.app.api.deps import CurrentUser, DbSession
 from backend.app.api.ratelimit import check as rate_limit_check
 from backend.app.api.ratelimit import client_key
+from backend.app.api.rbac import AdminUser
 from backend.app.api.uploads import safe_storage_key, sniff_image
 from backend.app.api.schemas import (
     ConsentResponse,
@@ -346,9 +347,7 @@ def get_product(product_id: str, db: DbSession):
 
 
 @router.post("/products", response_model=ProductResponse, status_code=201)
-def create_product(payload: ProductCreate, user: CurrentUser, db: DbSession):
-    if not roles_for(user).intersection({"ADMIN", "OWNER"}):
-        raise HTTPException(status_code=403, detail="Admin permission required")
+def create_product(payload: ProductCreate, user: AdminUser, db: DbSession):
     brand = db.scalar(select(Brand).where(Brand.name == payload.brand)) if payload.brand else None
     if payload.brand and brand is None:
         brand = Brand(name=payload.brand)
