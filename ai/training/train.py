@@ -1,4 +1,4 @@
-﻿"""Manifest-aware SkinDisNet training entry point.
+"""Manifest-aware SkinDisNet training entry point.
 
 This module requires the research dependencies listed in requirements.txt. It does
 not run when the web server starts and never changes the preserved manifests.
@@ -11,6 +11,8 @@ import random
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+from ai.inference.preprocessing import IMAGENET_NORMALIZE, build_eval_transform, build_train_transform
 
 
 def set_seed(seed: int) -> None:
@@ -195,9 +197,10 @@ def main() -> None:
     if requested_device == "cuda" and device.type != "cuda":
         raise RuntimeError("CUDA was requested but is not available")
     image_size = tuple(config.get("image_size", [224, 224]))
-    normalize = ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
-    train_transform = transforms.Compose([transforms.Resize(image_size), transforms.RandomHorizontalFlip(), transforms.RandomRotation(8), transforms.ToTensor(), transforms.Normalize(*normalize)])
-    eval_transform = transforms.Compose([transforms.Resize(image_size), transforms.ToTensor(), transforms.Normalize(*normalize)])
+    # Shared with inference so the two paths cannot drift apart.
+    normalize = IMAGENET_NORMALIZE
+    train_transform = build_train_transform(image_size)
+    eval_transform = build_eval_transform(image_size)
     train_base = datasets.ImageFolder(args.data / "train", transform=train_transform)
     val_base = datasets.ImageFolder(args.data / "val", transform=eval_transform)
     test_base = datasets.ImageFolder(args.data / "test", transform=eval_transform)
