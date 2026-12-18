@@ -1,0 +1,19 @@
+{
+  "expected_samples": 10079,
+  "materialized_samples": 10079,
+  "missing_samples": [],
+  "invalid_samples": [],
+  "split_counts": {
+    "train": 9565,
+    "val": 256,
+    "test": 258
+  },
+  "class_counts": {
+    "AD": 413,
+    "CD": 2813,
+    "EC": 2747,
+    "SC": 2023,
+    "SD": 464,
+    "TC": 1619
+  }
+}

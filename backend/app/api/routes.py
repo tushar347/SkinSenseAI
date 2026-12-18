@@ -1,0 +1,360 @@
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from jose import JWTError, jwt
+from sqlalchemy import select
+
+from ai.inference.quality import assess_image_quality
+from ai.inference.service import predict
+from backend.app.api.deps import CurrentUser, DbSession
+from backend.app.api.schemas import (
+    ConsentResponse,
+    ConsentUpdate,
+    ImageQualityResponse,
+    LoginRequest,
+    ProfileResponse,
+    ProfileUpdate,
+    RefreshRequest,
+    RegisterRequest,
+    ScanResponse,
+    SkinProfileResponse,
+    SkinProfileUpdate,
+    TokenResponse,
+    UserResponse,
+    IngredientResponse,
+    ProductCreate,
+    ProductResponse,
+    RoutineItem,
+    RoutineResponse,
+    OwnedProductResponse,
+    OwnedProductCreate,
+)
+from backend.app.auth import (
+    ALGORITHM,
+    assign_role,
+    create_access_token,
+    create_refresh_token,
+    hash_password,
+    hash_refresh_token,
+    roles_for,
+    verify_password,
+)
+from backend.app.core.config import get_settings
+from backend.app.db.models import Brand, Consent, ImageQualityResult, Ingredient, IngredientAlias, OwnedProduct, Product, ProductCategory, Profile, ScanImage, SkinPrediction, SkinProfile, SkinScan, User, UserSession
+
+
+router = APIRouter(prefix="/api/v1")
+settings = get_settings()
+SAFETY_NOTICE = "This is an automated screening result based on visible image characteristics and is not a medical diagnosis."
+
+
+def user_response(user: User) -> UserResponse:
+    return UserResponse(id=user.id, email=user.email, roles=sorted(roles_for(user)), is_active=user.is_active)
+
+
+def issue_tokens(db, user: User) -> TokenResponse:
+    access_token = create_access_token(user.id)
+    refresh_token, refresh_hash = create_refresh_token(user.id)
+    session = UserSession(user_id=user.id, refresh_token_hash=refresh_hash, expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=14))
+    db.add(session)
+    db.commit()
+    return TokenResponse(access_token=access_token, refresh_token=refresh_token)
+
+
+@router.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, db: DbSession):
+    email = payload.email.lower()
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+    user = User(email=email, password_hash=hash_password(payload.password))
+    assign_role(db, user, "USER")
+    db.add(user)
+    db.flush()
+    db.add(Profile(user_id=user.id))
+    db.commit()
+    db.refresh(user)
+    return issue_tokens(db, user)
+
+
+@router.post("/auth/login", response_model=TokenResponse)
+def login(payload: LoginRequest, db: DbSession):
+    user = db.scalar(select(User).where(User.email == payload.email.lower()))
+    if user is None or not verify_password(payload.password, user.password_hash) or not user.is_active:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    return issue_tokens(db, user)
+
+
+@router.post("/auth/refresh", response_model=TokenResponse)
+def refresh(payload: RefreshRequest, db: DbSession):
+    try:
+        decoded = jwt.decode(payload.refresh_token, settings.secret_key, algorithms=[ALGORITHM])
+        if decoded.get("type") != "refresh" or not decoded.get("sub"):
+            raise ValueError
+    except (JWTError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
+    session = db.scalar(select(UserSession).where(UserSession.refresh_token_hash == hash_refresh_token(payload.refresh_token), UserSession.revoked_at.is_(None)))
+    if session is None or session.expires_at < datetime.now(timezone.utc).replace(tzinfo=None):
+        raise HTTPException(status_code=401, detail="Refresh session is expired or revoked")
+    session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    user = db.get(User, decoded["sub"])
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="User is unavailable")
+    db.commit()
+    return issue_tokens(db, user)
+
+
+@router.post("/auth/logout")
+def logout(payload: RefreshRequest, db: DbSession):
+    session = db.scalar(select(UserSession).where(UserSession.refresh_token_hash == hash_refresh_token(payload.refresh_token), UserSession.revoked_at.is_(None)))
+    if session:
+        session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        db.commit()
+    return {"success": True}
+
+
+@router.get("/auth/me", response_model=UserResponse)
+def me(user: CurrentUser):
+    return user_response(user)
+
+
+@router.get("/users/me", response_model=UserResponse)
+def user_me(user: CurrentUser):
+    return user_response(user)
+
+
+@router.get("/profile", response_model=ProfileResponse)
+def get_profile(user: CurrentUser, db: DbSession):
+    profile = db.scalar(select(Profile).where(Profile.user_id == user.id))
+    if profile is None:
+        profile = Profile(user_id=user.id)
+        db.add(profile)
+        db.commit()
+        db.refresh(profile)
+    return profile
+
+
+@router.patch("/users/me", response_model=ProfileResponse)
+@router.patch("/profile", response_model=ProfileResponse)
+def update_profile(payload: ProfileUpdate, user: CurrentUser, db: DbSession):
+    profile = db.scalar(select(Profile).where(Profile.user_id == user.id)) or Profile(user_id=user.id)
+    profile.display_name = payload.display_name
+    db.add(profile)
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
+@router.get("/skin/profile", response_model=SkinProfileResponse)
+def get_skin_profile(user: CurrentUser, db: DbSession):
+    profile = db.scalar(select(SkinProfile).where(SkinProfile.user_id == user.id))
+    if profile is None:
+        profile = SkinProfile(user_id=user.id, primary_concerns=[])
+        db.add(profile)
+        db.commit()
+        db.refresh(profile)
+    return profile
+
+
+@router.put("/skin/profile", response_model=SkinProfileResponse)
+def update_skin_profile(payload: SkinProfileUpdate, user: CurrentUser, db: DbSession):
+    profile = db.scalar(select(SkinProfile).where(SkinProfile.user_id == user.id)) or SkinProfile(user_id=user.id)
+    for key, value in payload.model_dump().items():
+        setattr(profile, key, value)
+    db.add(profile)
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
+CONSENT_TYPES = ("SCAN_PROCESSING", "IMAGE_HISTORY_STORAGE", "RESEARCH_TRAINING")
+
+
+@router.get("/consents", response_model=list[ConsentResponse])
+def list_consents(user: CurrentUser, db: DbSession):
+    existing = {consent.consent_type: consent for consent in db.scalars(select(Consent).where(Consent.user_id == user.id)).all()}
+    for consent_type in CONSENT_TYPES:
+        if consent_type not in existing:
+            consent = Consent(user_id=user.id, consent_type=consent_type, granted=False)
+            db.add(consent)
+            existing[consent_type] = consent
+    db.commit()
+    return [existing[consent_type] for consent_type in CONSENT_TYPES]
+
+
+@router.put("/consents/{consent_type}", response_model=ConsentResponse)
+def update_consent(consent_type: str, payload: ConsentUpdate, user: CurrentUser, db: DbSession):
+    if consent_type not in CONSENT_TYPES:
+        raise HTTPException(status_code=404, detail="Unknown consent type")
+    consent = db.scalar(select(Consent).where(Consent.user_id == user.id, Consent.consent_type == consent_type))
+    if consent is None:
+        consent = Consent(user_id=user.id, consent_type=consent_type)
+    consent.granted = payload.granted
+    db.add(consent)
+    db.commit()
+    db.refresh(consent)
+    return consent
+
+
+def scan_response(scan: SkinScan) -> ScanResponse:
+    quality = ImageQualityResponse.model_validate(scan.quality) if scan.quality else None
+    prediction = scan.prediction
+    scores = prediction.scores if prediction else {}
+    top_score = max(scores.values(), default=0.0)
+    confidence = "HIGH" if top_score >= 0.90 else "MODERATE" if top_score >= 0.75 else "LOW"
+    predicted_class = max(scores, key=scores.get) if scores else None
+    return ScanResponse(scan_id=scan.id, status=scan.status, quality=quality, message=scan.message, model_version=scan.model_version, model_name="SkinDisNet classifier", predicted_class=predicted_class, mock=scan.is_mock, observations=prediction.observations if prediction else [], probabilities=scores, safety_notice=scan.safety_notice, created_at=scan.created_at, confidence_category=confidence)
+
+
+@router.post("/skin/scan", response_model=ScanResponse)
+async def scan_skin(image: UploadFile = File(...), user: CurrentUser = None, db: DbSession = None):
+    consent = db.scalar(select(Consent).where(Consent.user_id == user.id, Consent.consent_type == "SCAN_PROCESSING", Consent.granted.is_(True)))
+    if consent is None:
+        raise HTTPException(status_code=403, detail="SCAN_PROCESSING consent is required")
+    if image.content_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(status_code=400, detail="Upload a JPEG, PNG, or WebP image")
+    image_bytes = await image.read(settings.max_upload_bytes + 1)
+    if len(image_bytes) > settings.max_upload_bytes:
+        raise HTTPException(status_code=413, detail="The uploaded image exceeds the configured size limit")
+    try:
+        quality = assess_image_quality(image_bytes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    prediction = None if not quality.accepted else predict(image_bytes)
+    status_value = "QUALITY_REJECTED" if not quality.accepted else prediction.status
+    message = "Please retake the image with better lighting and focus." if not quality.accepted else prediction.message
+    scan = SkinScan(user_id=user.id, status=status_value, message=message, model_version=prediction.model_version if prediction else settings.ai_model_version, is_mock=prediction.is_mock if prediction else False, safety_notice=SAFETY_NOTICE)
+    db.add(scan)
+    db.flush()
+    db.add(ImageQualityResult(scan_id=scan.id, accepted=quality.accepted, issues=quality.issues, width=quality.width, height=quality.height, brightness=quality.brightness, blur_score=quality.blur_score))
+    db.add(SkinPrediction(scan_id=scan.id, status=status_value, observations=prediction.observations if prediction else [], scores=prediction.scores if prediction else {}))
+    if settings.store_scan_images and quality.accepted:
+        settings.local_storage_path.mkdir(parents=True, exist_ok=True)
+        storage_key = f"{uuid4()}{Path(image.filename or '').suffix.lower()}"
+        (settings.local_storage_path / storage_key).write_bytes(image_bytes)
+        db.add(ScanImage(scan_id=scan.id, storage_key=storage_key, content_type=image.content_type))
+    db.commit()
+    db.refresh(scan)
+    return scan_response(scan)
+
+
+@router.get("/skin/scans", response_model=list[ScanResponse])
+def list_scans(user: CurrentUser, db: DbSession):
+    return [scan_response(scan) for scan in db.scalars(select(SkinScan).where(SkinScan.user_id == user.id).order_by(SkinScan.created_at.desc())).all()]
+
+
+@router.get("/skin/scans/{scan_id}", response_model=ScanResponse)
+def get_scan(scan_id: str, user: CurrentUser, db: DbSession):
+    scan = db.scalar(select(SkinScan).where(SkinScan.id == scan_id, SkinScan.user_id == user.id))
+    if scan is None:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    return scan_response(scan)
+
+
+@router.delete("/skin/scans/{scan_id}")
+def delete_scan(scan_id: str, user: CurrentUser, db: DbSession):
+    scan = db.scalar(select(SkinScan).where(SkinScan.id == scan_id, SkinScan.user_id == user.id))
+    if scan is None:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    if scan.image:
+        stored_path = settings.local_storage_path / scan.image.storage_key
+        if stored_path.is_file():
+            stored_path.unlink()
+    db.delete(scan)
+    db.commit()
+    return {"success": True}
+
+
+def product_response(product: Product, db) -> ProductResponse:
+    brand = db.get(Brand, product.brand_id) if product.brand_id else None
+    category = db.get(ProductCategory, product.category_id) if product.category_id else None
+    return ProductResponse(id=product.id, name=product.name, routine_role=product.routine_role, price=product.price, verified=product.verified, brand=brand.name if brand else None, category=category.name if category else None)
+
+
+@router.get("/products", response_model=list[ProductResponse])
+def list_products(db: DbSession):
+    return [product_response(product, db) for product in db.scalars(select(Product).order_by(Product.name)).all()]
+
+
+@router.get("/products/{product_id}", response_model=ProductResponse)
+def get_product(product_id: str, db: DbSession):
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return product_response(product, db)
+
+
+@router.post("/products", response_model=ProductResponse, status_code=201)
+def create_product(payload: ProductCreate, user: CurrentUser, db: DbSession):
+    if not roles_for(user).intersection({"ADMIN", "OWNER"}):
+        raise HTTPException(status_code=403, detail="Admin permission required")
+    brand = db.scalar(select(Brand).where(Brand.name == payload.brand)) if payload.brand else None
+    if payload.brand and brand is None:
+        brand = Brand(name=payload.brand)
+        db.add(brand)
+        db.flush()
+    category = db.scalar(select(ProductCategory).where(ProductCategory.name == payload.category)) if payload.category else None
+    if payload.category and category is None:
+        category = ProductCategory(name=payload.category)
+        db.add(category)
+        db.flush()
+    product = Product(name=payload.name, routine_role=payload.routine_role, price=payload.price, verified=payload.verified, brand_id=brand.id if brand else None, category_id=category.id if category else None)
+    db.add(product)
+    db.commit()
+    db.refresh(product)
+    return product_response(product, db)
+
+
+@router.get("/ingredients", response_model=list[IngredientResponse])
+def list_ingredients(db: DbSession):
+    ingredients = db.scalars(select(Ingredient).order_by(Ingredient.name)).all()
+    return [IngredientResponse(id=item.id, name=item.name, usage_notes=item.usage_notes, aliases=[alias.alias for alias in db.scalars(select(IngredientAlias).where(IngredientAlias.ingredient_id == item.id)).all()]) for item in ingredients]
+
+
+@router.get("/ingredients/{ingredient_id}", response_model=IngredientResponse)
+def get_ingredient(ingredient_id: str, db: DbSession):
+    ingredient = db.get(Ingredient, ingredient_id)
+    if ingredient is None:
+        raise HTTPException(status_code=404, detail="Ingredient not found")
+    aliases = db.scalars(select(IngredientAlias).where(IngredientAlias.ingredient_id == ingredient.id)).all()
+    return IngredientResponse(id=ingredient.id, name=ingredient.name, usage_notes=ingredient.usage_notes, aliases=[alias.alias for alias in aliases])
+
+
+@router.get("/my-products", response_model=list[OwnedProductResponse])
+def list_owned_products(user: CurrentUser, db: DbSession):
+    return db.scalars(select(OwnedProduct).where(OwnedProduct.user_id == user.id).order_by(OwnedProduct.created_at.desc())).all()
+
+
+@router.post("/my-products", response_model=OwnedProductResponse, status_code=201)
+def add_owned_product(payload: OwnedProductCreate, user: CurrentUser, db: DbSession):
+    if db.get(Product, payload.product_id) is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    owned = OwnedProduct(user_id=user.id, **payload.model_dump())
+    db.add(owned)
+    db.commit()
+    db.refresh(owned)
+    return owned
+
+
+@router.delete("/my-products/{owned_id}")
+def delete_owned_product(owned_id: str, user: CurrentUser, db: DbSession):
+    owned = db.scalar(select(OwnedProduct).where(OwnedProduct.id == owned_id, OwnedProduct.user_id == user.id))
+    if owned is None:
+        raise HTTPException(status_code=404, detail="Owned product not found")
+    db.delete(owned)
+    db.commit()
+    return {"success": True}
+
+
+@router.get("/routine", response_model=RoutineResponse)
+def routine(user: CurrentUser, db: DbSession):
+    owned = db.scalars(select(OwnedProduct).where(OwnedProduct.user_id == user.id, OwnedProduct.active.is_(True))).all()
+    products = {product.id: product for product in db.scalars(select(Product)).all()}
+    by_role = {products[item.product_id].routine_role: (item, products[item.product_id]) for item in owned if item.product_id in products and products[item.product_id].routine_role}
+    result: dict[str, list[RoutineItem]] = {"morning": [], "evening": [], "optional": []}
+    for role, bucket in (("CLEANSER", "morning"), ("MOISTURIZER", "morning"), ("SUN_PROTECTION", "morning"), ("CLEANSER", "evening"), ("MOISTURIZER", "evening")):
+        if role in by_role:
+            item, product = by_role[role]
+            result[bucket].append(RoutineItem(product_id=product.id, product_name=product.name, role=role, action="Use owned product", reason_code="OWNED_PRODUCT_MATCHES_ROLE", explanation="An active product you already own fits this routine role."))
+    return RoutineResponse(**result)

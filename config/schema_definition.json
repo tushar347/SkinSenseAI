@@ -1,0 +1,64 @@
+{
+  "current_external_registry": {
+    "purpose": "Register SkinDisNet and DDI without pretending unavailable metadata exists.",
+    "primary_key": "sample_id",
+    "grouping_key": "augmentation_parent_id for SkinDisNet derivatives",
+    "missing_metadata_policy": "Leave unavailable patient/device/capture information null; never infer it."
+  },
+  "future_skinsense_proprietary_dataset": {
+    "fields": [
+      "image_id",
+      "patient_id",
+      "session_id",
+      "view",
+      "age_band",
+      "capture_device",
+      "lighting",
+      "makeup",
+      "image_quality",
+      "anatomic_region",
+      "visible_redness",
+      "acne_like_lesions",
+      "pigmentation",
+      "texture",
+      "clinical_label",
+      "label_source",
+      "annotator_count",
+      "annotation_confidence",
+      "source_dataset",
+      "license",
+      "commercial_use_allowed",
+      "research_use_allowed",
+      "training_consent",
+      "split",
+      "augmentation_parent_id",
+      "notes"
+    ],
+    "required_for_training": [
+      "image_id",
+      "patient_id",
+      "session_id",
+      "clinical_label",
+      "label_source",
+      "source_dataset",
+      "license",
+      "training_consent",
+      "split"
+    ],
+    "recommended_capture_fields": [
+      "view",
+      "capture_device",
+      "lighting",
+      "makeup",
+      "image_quality",
+      "anatomic_region"
+    ],
+    "recommended_visible_feature_fields": [
+      "visible_redness",
+      "acne_like_lesions",
+      "pigmentation",
+      "texture"
+    ],
+    "split_rule": "All samples/augmentations from the same patient must remain in one split."
+  }
+}

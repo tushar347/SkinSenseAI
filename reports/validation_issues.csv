@@ -1,0 +1,4 @@
+﻿severity,dataset,issue,detail
+confirmed,all,exact_byte_duplicate,SDN_CD_0219_A02 | SDN_CD_0219_A05 | SHA-256/byte comparison confirmed; later copy excluded from baseline training.
+confirmed,all,exact_byte_duplicate,SDN_CD_0233_A02 | SDN_CD_0233_A05 | SHA-256/byte comparison confirmed; later copy excluded from baseline training.
+confirmed,all,exact_byte_duplicate,SDN_EC_0210_A02 | SDN_EC_0210_A05 | SHA-256/byte comparison confirmed; later copy excluded from baseline training.

@@ -1,0 +1,35 @@
+{
+  "project": "SkinSense research baseline",
+  "task": "SkinDisNet six-class image classification",
+  "seed": 42,
+  "model": "efficientnet_b0",
+  "data_root": "training_data",
+  "epochs": 15,
+  "batch_size": 32,
+  "learning_rate": 0.0003,
+  "patience": 5,
+  "num_workers": 0,
+  "device": "auto",
+  "split_policy": "70/15/15 stratified by class at ORIGINAL-IMAGE level; augmented children only allowed in train. Patient-level split NOT possible from uploaded files because patient mapping is absent.",
+  "train_manifest": "manifests/skindisnet_train_manifest.csv",
+  "val_manifest": "manifests/skindisnet_val_manifest.csv",
+  "test_manifest": "manifests/skindisnet_test_manifest.csv",
+  "image_size": [224, 224],
+  "recommended_baselines": ["efficientnet_b0", "resnet50", "convnext_tiny"],
+  "loss": "cross_entropy",
+  "metrics": [
+    "macro_f1",
+    "balanced_accuracy",
+    "per_class_recall",
+    "confusion_matrix",
+    "ece_calibration"
+  ],
+  "ddi_role": "external research benchmark/fairness dataset kept separate; do not merge labels with SkinDisNet",
+  "qwen3_vl_role": "optional local qualitative QA / explanation layer only; not the primary classifier and not a source of clinical ground-truth labels",
+  "uncertainty": {
+    "minimum_top_score": 0.6,
+    "minimum_margin": 0.15,
+    "moderate_top_score": 0.75,
+    "high_top_score": 0.9
+  }
+}

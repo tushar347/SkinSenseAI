@@ -1,0 +1,70 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+.next/
+storage/private/
+training_data/
+runs/
+models/
+*.db-wal
+*.db-shm
+*.sqlite
+
+# --- added 2026-12-19 (additive only; nothing above was changed) ---
+
+# Secrets: never commit any .env variant except the documented template.
+.env.*
+!.env.example
+
+# Databases and their sidecar files.
+*.db
+*.sqlite3
+
+# Private storage and any user-uploaded or dataset image folder.
+storage/
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.bmp
+*.tiff
+*.heic
+
+# Model checkpoints and other large binaries.
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.safetensors
+*.bin
+*.h5
+
+# Virtualenvs, caches and build output.
+venv/
+ENV/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+frontend/out/
+frontend/.turbo/
+
+# Logs and editor/OS noise.
+logs/
+*.log
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Agent working state and backups (never tracked).
+.claude-context/
+BACKUP/
+"SkinSense AI 2.0 BACKUP"*/

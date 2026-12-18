@@ -1,0 +1,8 @@
+﻿dataset,class_code,class_name,original_count,augmented_count,total_registered,train_original_count,train_augmented_count,val_original_count,test_original_count,dimensions,license,commercial_training_allowed
+SkinDisNet,AD,Atopic Dermatitis,70,490,560,49,343,10,11,512x512,CC BY-NC 4.0,No
+SkinDisNet,CD,Contact Dermatitis,477,3339,3816,334,2338,72,71,512x512,CC BY-NC 4.0,No
+SkinDisNet,EC,Eczema,466,3262,3728,326,2282,70,70,512x512,CC BY-NC 4.0,No
+SkinDisNet,SC,Scabies,343,2401,2744,240,1680,51,52,512x512,CC BY-NC 4.0,No
+SkinDisNet,SD,Seborrheic Dermatitis,79,553,632,55,385,12,12,512x512,CC BY-NC 4.0,No
+SkinDisNet,TC,Tinea Corporis,275,1925,2200,192,1344,41,42,512x512,CC BY-NC 4.0,No
+DDI,,Multiple pathology-confirmed diagnoses,656,0,656,0,0,0,0,645 unique sizes,Stanford DDI Research Use Agreement,No

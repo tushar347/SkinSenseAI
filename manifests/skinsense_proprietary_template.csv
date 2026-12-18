@@ -1,0 +1,1 @@
+﻿image_id,patient_id,session_id,view,age_band,capture_device,lighting,makeup,image_quality,anatomic_region,visible_redness,acne_like_lesions,pigmentation,texture,clinical_label,label_source,annotator_count,annotation_confidence,source_dataset,license,commercial_use_allowed,research_use_allowed,training_consent,split,augmentation_parent_id,notes

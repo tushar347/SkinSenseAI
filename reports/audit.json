@@ -1,0 +1,31 @@
+{
+  "skindisnet_original_total": 1710,
+  "skindisnet_augmented_total": 11970,
+  "skindisnet_total_registered": 13680,
+  "skin_class_counts": {
+    "AD": 70,
+    "CD": 477,
+    "EC": 466,
+    "SC": 343,
+    "SD": 79,
+    "TC": 275
+  },
+  "train_manifest_count": 9565,
+  "validation_original_count": 256,
+  "test_original_count": 258,
+  "ddi_count": 656,
+  "ddi_unique_diseases": 78,
+  "ddi_skin_tone_raw_distribution": {
+    "56": 207,
+    "12": 208,
+    "34": 241
+  },
+  "ddi_malignant_raw_distribution": {
+    "True": 171,
+    "False": 485
+  },
+  "duplicate_candidate_groups_size_crc": 3,
+  "validation_issue_count": 3,
+  "verified_exact_duplicate_groups": 3,
+  "verified_exact_duplicate_images_excluded": 3
+}
