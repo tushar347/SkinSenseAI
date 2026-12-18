@@ -9,13 +9,15 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.app.db.base import Base
 from backend.app.db.models import Product
-from backend.app.db.session import get_db
+from backend.app.db.session import enable_sqlite_foreign_keys, get_db
 from backend.app.main import app
 
 
 @pytest.fixture()
 def client(tmp_path: Path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
+    engine = enable_sqlite_foreign_keys(
+        create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
+    )
     Base.metadata.create_all(engine)
     session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 

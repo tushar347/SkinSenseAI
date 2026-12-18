@@ -1,10 +1,11 @@
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
+from backend.app.api.audit import record as record_audit
 from backend.app.api.deps import DbSession
 from backend.app.api.rbac import AdminUser, ResearchUser
 from backend.app.api.schemas import ModelVersionResponse
-from backend.app.db.models import AuditLog, ModelVersion
+from backend.app.db.models import ModelVersion
 
 
 router = APIRouter(prefix="/api/v1/models", tags=["models"])
@@ -23,7 +24,14 @@ def activate_model(model_id: str, user: AdminUser, db: DbSession):
     for active in db.scalars(select(ModelVersion).where(ModelVersion.status == "ACTIVE", ModelVersion.name == model.name)).all():
         active.status = "RETIRED"
     model.status = "ACTIVE"
-    db.add(AuditLog(actor_user_id=user.id, action="MODEL_ACTIVATED", entity_type="model_version", entity_id=model.id, details={"name": model.name, "version": model.version}))
+    record_audit(
+        db,
+        action="MODEL_ACTIVATED",
+        actor_user_id=user.id,
+        entity_type="model_version",
+        entity_id=model.id,
+        details={"name": model.name, "version": model.version},
+    )
     db.commit()
     db.refresh(model)
     return model
@@ -35,7 +43,14 @@ def retire_model(model_id: str, user: AdminUser, db: DbSession):
     if model is None:
         raise HTTPException(status_code=404, detail="Model not found")
     model.status = "RETIRED"
-    db.add(AuditLog(actor_user_id=user.id, action="MODEL_RETIRED", entity_type="model_version", entity_id=model.id, details={"name": model.name, "version": model.version}))
+    record_audit(
+        db,
+        action="MODEL_RETIRED",
+        actor_user_id=user.id,
+        entity_type="model_version",
+        entity_id=model.id,
+        details={"name": model.name, "version": model.version},
+    )
     db.commit()
     db.refresh(model)
     return model
@@ -49,7 +64,14 @@ def promote_candidate(model_id: str, user: AdminUser, db: DbSession):
     if model.status != "EXPERIMENTAL":
         raise HTTPException(status_code=409, detail="Only experimental models can be promoted to candidate")
     model.status = "CANDIDATE"
-    db.add(AuditLog(actor_user_id=user.id, action="MODEL_REGISTERED", entity_type="model_version", entity_id=model.id, details={"status": "CANDIDATE", "name": model.name, "version": model.version}))
+    record_audit(
+        db,
+        action="MODEL_REGISTERED",
+        actor_user_id=user.id,
+        entity_type="model_version",
+        entity_id=model.id,
+        details={"status": "CANDIDATE", "name": model.name, "version": model.version},
+    )
     db.commit()
     db.refresh(model)
     return model

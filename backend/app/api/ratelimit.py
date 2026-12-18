@@ -21,6 +21,9 @@ LIMITS: dict[str, tuple[int, int]] = {
     "auth_refresh": (30, 300),
     "auth_forgot_password": (5, 900),
     "auth_reset_password": (5, 900),
+    # Irreversible, so the limit is deliberately tight.
+    "account_delete": (3, 900),
+    "account_export": (10, 900),
     "skin_scan": (20, 300),
     "scanner_inspect": (20, 300),
     "community_post": (10, 300),

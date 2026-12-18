@@ -17,6 +17,7 @@ from backend.app.community.routes import router as community_router
 from backend.app.notifications.routes import router as notifications_router
 from backend.app.seller.routes import router as seller_router
 from backend.app.api.password_reset import router as password_reset_router
+from backend.app.api.privacy import router as privacy_router
 from backend.app.weather.routes import router as weather_router
 
 
@@ -39,6 +40,7 @@ app.include_router(community_router)
 app.include_router(notifications_router)
 app.include_router(seller_router)
 app.include_router(password_reset_router)
+app.include_router(privacy_router)
 app.include_router(weather_router)
 
 

@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.app.api import ratelimit
 from backend.app.db.base import Base
-from backend.app.db.session import get_db
+from backend.app.db.session import enable_sqlite_foreign_keys, get_db
 from backend.app.main import app
 
 
@@ -26,7 +26,9 @@ def clear_rate_limits():
 
 @pytest.fixture()
 def client(tmp_path: Path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'shared-test.db'}", connect_args={"check_same_thread": False})
+    engine = enable_sqlite_foreign_keys(
+        create_engine(f"sqlite:///{tmp_path / 'shared-test.db'}", connect_args={"check_same_thread": False})
+    )
     Base.metadata.create_all(engine)
     session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
@@ -41,3 +43,14 @@ def client(tmp_path: Path):
     with TestClient(app) as test_client:
         yield test_client, session_factory
     app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def db_session(tmp_path: Path):
+    """A bare session for unit tests that do not need the HTTP layer."""
+    engine = enable_sqlite_foreign_keys(
+        create_engine(f"sqlite:///{tmp_path / 'unit-test.db'}", connect_args={"check_same_thread": False})
+    )
+    Base.metadata.create_all(engine)
+    with sessionmaker(bind=engine, autoflush=False, autocommit=False)() as session:
+        yield session
