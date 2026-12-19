@@ -20,6 +20,14 @@ class User(TimestampMixin, Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Nullable and unique: many accounts have no phone, but one number must not
+    # belong to two accounts. SQLite and PostgreSQL both allow repeated NULLs in
+    # a unique index, which is exactly the semantics wanted here.
+    phone: Mapped[str | None] = mapped_column(String(20), unique=True, index=True)
+    # A timestamp rather than a boolean, because "when was this proven" is the
+    # question an audit asks, and a boolean answers only "was it".
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    phone_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     roles: Mapped[list["UserRole"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     profile: Mapped["Profile | None"] = relationship(back_populates="user", uselist=False, cascade="all, delete-orphan")
     skin_profile: Mapped["SkinProfile | None"] = relationship(back_populates="user", uselist=False, cascade="all, delete-orphan")
@@ -398,3 +406,32 @@ class TwoFactorCredential(TimestampMixin, Base):
     # Replay guard. A 6-digit code stays valid for its whole 30-second step, so
     # without this a code seen in transit could be reused inside that window.
     last_used_step: Mapped[int | None] = mapped_column(Integer)
+
+
+class VerificationCode(TimestampMixin, Base):
+    """A one-time code proving control of an email address or a phone number.
+
+    Only the SHA-256 hash of the code is stored. A six-digit code is small
+    enough that a leaked table of plaintext codes would be directly usable, and
+    these are the codes that prove an address or number belongs to somebody.
+
+    `attempts` counts wrong guesses on the current code so a single code cannot
+    be brute-forced: six digits is a million possibilities, and the rate limiter
+    alone would still allow a few hundred tries per window per account.
+
+    A new code for the same channel replaces the old one, so "resend" is safe
+    and a code that was never delivered cannot be guessed later.
+    """
+
+    __tablename__ = "verification_codes"
+    __table_args__ = (UniqueConstraint("user_id", "channel", "destination"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # "EMAIL" or "PHONE". Kept as a string so a new channel does not need a
+    # migration; the API validates the vocabulary.
+    channel: Mapped[str] = mapped_column(String(10), nullable=False)
+    destination: Mapped[str] = mapped_column(String(320), nullable=False)
+    code_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

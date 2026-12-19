@@ -54,11 +54,12 @@ Tasks
 
 Done when
 - [ ] Every protected route has an RBAC test that fails without the role. — **done** (`tests/test_rbac.py`; mutation-verified)
-- [ ] Sensitive actions (login, consent change, scan delete, role change, model activation) write audit rows. — **partial**: the shared write path exists and the model registry, account deletion, session revocation and the 2FA events use it; login, consent change and scan delete are not yet recorded
+- [ ] Sensitive actions (login, consent change, scan delete, role change, model activation) write audit rows. — **partial**: the shared write path exists and the model registry, account deletion, session revocation, the 2FA events and contact verification use it; login, consent change and scan delete are not yet recorded
 - [ ] A user can export their data and delete their account, including stored images. — **done** (`tests/test_privacy.py`)
 - [ ] CSRF protection. — **done** (`backend/app/api/cookies.py`, `tests/test_cookies.py`; mutation-verified)
 - [ ] Session/device management. — **done** (`backend/app/api/sessions.py`, `tests/test_sessions.py`; mutation-verified)
 - [ ] Optional 2FA for admin and seller. — **done** (`backend/app/api/two_factor.py`, `tests/test_two_factor.py`; mutation-verified. A password alone never yields tokens for an account with a confirmed factor. No QR code — a setup key is shown instead)
+- [ ] Email/phone verification. — **Mock-only** (`backend/app/api/verification.py`, `tests/test_verification.py`; mutation-verified). The codes, the hashing, the single-use and attempt rules and the audit rows are real and tested. **Delivery is not**: the only senders that exist print to the console in development and refuse to emit elsewhere, so nothing is delivered until an M8 provider is wired. It is deliberately not a login gate, so existing accounts are unaffected.
 
 ## M2 — Customer experience
 

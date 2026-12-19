@@ -8,6 +8,9 @@ marks the imported starting codebase, not a shipped product.
 ## [Unreleased]
 
 ### Added
+- **Email and phone verification — Mock-only** (`backend/app/api/verification.py`, `backend/app/core/messaging.py`). An account can prove control of its own email address and of one Bangladeshi phone number. Only the SHA-256 hash of a code is stored; a code is single use, lasts 15 minutes, is replaced by a resend, and is burned after 5 wrong guesses. Wrong, expired and burned codes share one message so a response cannot confirm that a destination is registered. `POST /verification/email/send` takes no address from the body, so it cannot prove control of somebody else's address. Phone numbers are normalised to E.164 and belong to at most one account. Verification is recorded as a fact and is **not** a login gate, so existing accounts are not locked out. **Delivery goes through the messaging adapter, whose only senders print to the console in development and refuse to emit elsewhere — no real provider is wired, so this is Mock-only and not Done.**
+- `alembic/versions/0006_verification.py` — `phone`, `email_verified_at` and `phone_verified_at` on `users`, a unique index on `users.phone`, and the `verification_codes` table. Inspect-first, because revisions 0001 and 0003 build from live `Base.metadata`.
+- `frontend/app/verification/page.tsx` — send, confirm and change number. It shows no code, because the API never returns one.
 - **Optional TOTP two-factor authentication** (`backend/app/api/two_factor.py`, `backend/app/core/totp.py`, `backend/app/core/crypto.py`). Opt-in for seller and admin accounts. `/auth/login` returns a short-lived challenge instead of tokens when a second factor is owed; only `POST /auth/login/2fa` mints a session. The secret is Fernet-encrypted at rest, codes are single use inside their 30-second step, and ten single-use recovery codes are issued at confirmation. `POST /two-factor/admin-reset/{user_id}` is the escape hatch for a lost device.
 - `alembic/versions/0005_two_factor.py` — the `two_factor_credentials` table.
 - `frontend/app/security/page.tsx` — setup, confirmation, recovery codes, disable and regenerate. `frontend/app/login/page.tsx` now has a second step.
@@ -33,6 +36,8 @@ marks the imported starting codebase, not a shipped product.
 - `.gitignore` extended additively for secrets, databases, image folders, model checkpoints, caches, logs, build output, agent working state and backups.
 
 ### Changed
+- Rate limiting now covers both verification steps: `verification_send` (5 per 15 minutes) and `verification_confirm` (10 per 15 minutes), keyed per account rather than per IP, because six digits is a small space.
+- An unknown verification channel answers **422, not 404**. `channel` is a value in the body rather than a path segment, and the field's length cap already answered 422 for a long name, so 404 would have made the answer depend on how the channel happened to be spelled.
 - `/api/v1/auth/login` now answers `LoginResponse`: either a token pair, or `two_factor_required` plus a challenge token — never both. Clients that only read `access_token` keep working for accounts without a second factor.
 - `GET /api/v1/account/export` reports whether a second factor exists, but never the secret or the recovery-code hashes; exporting a credential would turn a data export into a 2FA bypass.
 - `frontend/lib/api.ts` rewritten: `credentials: "include"`, an `ApiError` carrying the HTTP status, the CSRF header echoed from the cookie on unsafe methods, and an `apiUpload()` multipart helper. Twelve pages no longer read or write `localStorage`.
@@ -44,6 +49,7 @@ marks the imported starting codebase, not a shipped product.
 - `README.md` rewritten as a product README with an honest per-feature status table. The previous README is preserved in git history and in the backup folder.
 
 ### Fixed
+- **Resending a verification code returned 500.** The old row was deleted and the replacement added inside one unit of work, and SQLAlchemy emitted the `INSERT` before the `DELETE`, so the unique constraint on `(user_id, channel, destination)` rejected what was logically a replacement. Every resend failed.
 - **Confirming a 2FA setup spent the time step the user then needed.** The replay guard recorded the step during confirmation, so signing in within the same 30-second window was refused a code that had never been used. Confirmation now verifies possession without consuming it.
 - **Revoking a session did not revoke it.** The row was marked `revoked_at`, but the access token already issued kept working until it expired. Tokens now carry a session id and the session must be live.
 - **An expired session still authenticated.** The expiry check existed only in `/auth/refresh`.
@@ -58,11 +64,13 @@ marks the imported starting codebase, not a shipped product.
 ### Known issues
 - No servable model checkpoint exists; scans return mock results. No real dataset training run has been attempted.
 - The rate limiter is in-process and keyed by IP, which is unsafe behind Bangladeshi carrier NAT and wrong for multi-worker deployment.
-- `alembic/versions/0001_initial.py` and `0003_marketplace_community.py` build tables from live `Base.metadata` instead of explicit `op.create_table`, so a future model change silently changes what those migrations do. This is no longer hypothetical: `0004_session_devices` and `0005_two_factor` both had to be written defensively because of it.
+- `alembic/versions/0001_initial.py` and `0003_marketplace_community.py` build tables from live `Base.metadata` instead of explicit `op.create_table`, so a future model change silently changes what those migrations do. This is no longer hypothetical: `0004_session_devices`, `0005_two_factor` and `0006_verification` all had to be written defensively because of it.
 - The frontend has no refresh-on-401 retry; an expired access cookie sends the user to `/login`.
 - **Rotating `SECRET_KEY` makes every stored 2FA secret unreadable**, because the encryption key is derived from it. A rotation runbook has to disable 2FA first. Tracked as TODO(M9).
 - 2FA shows a setup key rather than a QR code, because `qrcode` is not a dependency. `POST /two-factor/admin-reset/{user_id}` has no admin UI yet.
-- No email/phone verification.
+- **Verification codes are not delivered anywhere.** The only senders that exist print to the console in development and refuse to emit in any other environment, so the feature is usable in development and nowhere else until an M8 provider is wired. A misconfigured deployment fails visibly rather than silently dropping codes, but it still fails.
+- `api/password_reset.py` still has its own console sender instead of using `core/messaging.py`, so there are two places deciding how a message leaves the system. Tracked as TODO(M8).
+- Phone verification accepts Bangladeshi numbers only. Other countries need a country selector, because guessing one would send a code to a stranger.
 
 ## [v0.1.0-baseline] — 2026-12-19
 

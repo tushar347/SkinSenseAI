@@ -78,6 +78,9 @@ export default function DashboardPage() {
           <p>
             <a href="/security">Two-factor authentication</a>
           </p>
+          <p>
+            <a href="/verification">Verify your email and phone</a>
+          </p>
         </article>
         <article>
           <span>STATUS</span>

@@ -30,6 +30,17 @@ security problem, and do not include real user data in a report.
   - Turning the factor off, or regenerating recovery codes, requires the current password. A lost device is recovered through an admin reset, which revokes every session of the target account and writes an audit row.
   - An unreadable stored secret **fails closed**: the login is refused rather than silently downgraded to password-only.
 
+**Contact verification (Mock-only)**
+- An account can prove control of its email address and of one Bangladeshi phone number. **Delivery is mock-only**: codes go through the messaging adapter, whose default senders print to the console in development and refuse to emit in any other environment. No network call is made by anything shipped today.
+- Only the **SHA-256 hash** of a code is stored, so a leaked table of codes is not directly usable.
+- A code is **single use**, lasts 15 minutes, and a new code for the same channel replaces the old one — "resend" cannot leave a guessable code alive.
+- Wrong guesses are counted **per code** and the code is burned at 5. Six digits is a million possibilities; the rate limiter alone would still permit a few hundred tries per window.
+- Wrong, expired and burned codes all return **one** message, so a response cannot confirm that a destination is registered or that a code was issued.
+- A caller can only verify the address **already on the account**. The email send endpoint takes no address from the request body, so it cannot be used to prove control of somebody else's address.
+- A phone number belongs to **at most one account**, enforced by a unique index. Changing a number clears the verification on the old one, because the new number has not been proven.
+- Verification is **recorded as a fact, not enforced as a wall**. An unverified account signs in exactly as before, so turning the feature on cannot lock out existing accounts.
+- A verification never appears in a response body, a status payload or an audit row.
+
 **Authorization and ownership**
 - Ownership is checked on profiles, scans, owned products, carts and orders, so one user cannot read or delete another user's records.
 - Admin, research, seller and moderation routes require their roles on the server.
@@ -56,9 +67,10 @@ security problem, and do not include real user data in a report.
 
 - Refuses to start outside development when the JWT signing secret is left at its default or is under 32 characters.
 - Password-reset tokens are never returned in an API response.
-- Rate limiting on login, register, password reset, refresh, scan, account export, account deletion and every two-factor step. The limiter is **in-process and per-IP**; a Redis-backed per-account limiter is required before multi-worker deployment.
+- Rate limiting on login, register, password reset, refresh, scan, account export, account deletion, every two-factor step and both verification steps (sends and guesses). The limiter is **in-process and per-IP**; a Redis-backed per-account limiter is required before multi-worker deployment.
 - httpOnly cookie auth with double-submit CSRF protection.
 - Optional TOTP two-factor authentication for seller and admin accounts, with an encrypted secret, a replay guard, hashed single-use recovery codes and a fail-closed decryption path.
+- Email and phone verification with hashed single-use codes, a per-code attempt counter and one indistinguishable failure message. Delivery is mock-only.
 - Audit logging for sensitive actions, with credential-shaped keys redacted before the row is written.
 - SQLite foreign-key enforcement is switched on per connection, so `ON DELETE CASCADE`/`SET NULL` actually run.
 
@@ -67,7 +79,8 @@ security problem, and do not include real user data in a report.
 - Security headers (CSP, HSTS, frame options).
 - `__Host-` cookie prefixes once the deployment is HTTPS-only.
 - A dedicated encryption key for two-factor secrets, so `SECRET_KEY` can rotate without making every stored factor unreadable. Today the key is derived from `SECRET_KEY`, which means **rotating `SECRET_KEY` requires disabling 2FA first**.
-- Email/phone verification for new accounts.
+- Real email and SMS providers behind the messaging adapter. Until one is wired, verification codes are printed to the console in development and are not delivered anywhere else.
+- Phone verification for countries other than Bangladesh, which needs a country selector rather than a guess.
 - A "new device signed in" notification (needs the M8 messaging adapters).
 - A formal threat-model review and an independent penetration test before launch.
 
