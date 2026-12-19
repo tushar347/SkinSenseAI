@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -64,6 +65,7 @@ from backend.app.db.models import Brand, Consent, ImageQualityResult, Ingredient
 
 router = APIRouter(prefix="/api/v1")
 settings = get_settings()
+logger = logging.getLogger("skinsense.auth")
 SAFETY_NOTICE = "This is an automated screening result based on visible image characteristics and is not a medical diagnosis."
 # Confidence bands. Kept here so the route and any future caller agree.
 CONFIDENCE_HIGH = 0.90
@@ -158,6 +160,14 @@ def login(payload: LoginRequest, request: Request, response: Response, db: DbSes
     no cookie is set. The caller gets a short-lived challenge instead, which only
     `/auth/login/2fa` can turn into tokens. That is the whole point of this
     module: a stolen password must not be enough.
+
+    A **successful** sign-in is audited. A failed one deliberately is not, and
+    the reason is timing: writing a row costs a database round trip, so auditing
+    only the failures of accounts that exist would make that path measurably
+    slower than the unknown-email path — reintroducing exactly the difference the
+    dummy-hash equalisation below exists to remove. A log line costs nothing
+    comparable and carries the same information, so failures go to the log and
+    successes go to the audit table.
     """
     rate_limit_check("auth_login", client_key(request))
     user = db.scalar(select(User).where(User.email == payload.email.lower()))
@@ -165,12 +175,27 @@ def login(payload: LoginRequest, request: Request, response: Response, db: DbSes
     # time does not reveal whether an email is registered.
     if user is None:
         verify_password(payload.password, DUMMY_PASSWORD_HASH)
+        logger.info("login failed: no such account")
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not verify_password(payload.password, user.password_hash) or not user.is_active:
+        logger.info(
+            "login failed for %s: %s",
+            user.id,
+            "account inactive" if not user.is_active else "wrong password",
+        )
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if second_factor_required(db, user.id):
         return LoginResponse(two_factor_required=True, challenge_token=create_challenge(user.id))
     tokens = issue_tokens(db, user, response, request)
+    record_audit(
+        db,
+        action="LOGIN_SUCCEEDED",
+        actor_user_id=user.id,
+        entity_type="user",
+        entity_id=user.id,
+        details={"method": "password"},
+    )
+    db.commit()
     return LoginResponse(access_token=tokens.access_token, refresh_token=tokens.refresh_token)
 
 
@@ -352,13 +377,32 @@ def list_consents(user: CurrentUser, db: DbSession):
 
 @router.put("/consents/{consent_type}", response_model=ConsentResponse)
 def update_consent(consent_type: str, payload: ConsentUpdate, user: CurrentUser, db: DbSession):
+    """Grant or withdraw one purpose-specific consent.
+
+    Audited because a consent change is the record of what the user agreed to:
+    the privacy commitment says consent is explicit and per purpose, and an
+    audit row is what makes "when did they agree, and to what" answerable.
+    """
     if consent_type not in CONSENT_TYPES:
         raise HTTPException(status_code=404, detail="Unknown consent type")
     consent = db.scalar(select(Consent).where(Consent.user_id == user.id, Consent.consent_type == consent_type))
+    previous = consent.granted if consent is not None else False
     if consent is None:
         consent = Consent(user_id=user.id, consent_type=consent_type)
     consent.granted = payload.granted
     db.add(consent)
+    # The id is a column default, so it does not exist until the row is flushed.
+    # Without this the audit row below would record a NULL entity_id and point at
+    # nothing, which is worse than having no row at all: it looks like a record.
+    db.flush()
+    record_audit(
+        db,
+        action="CONSENT_CHANGED",
+        actor_user_id=user.id,
+        entity_type="consent",
+        entity_id=consent.id,
+        details={"consent_type": consent_type, "granted": payload.granted, "previous": previous},
+    )
     db.commit()
     db.refresh(consent)
     return consent
@@ -466,13 +510,29 @@ def get_scan(scan_id: str, user: CurrentUser, db: DbSession):
 
 @router.delete("/skin/scans/{scan_id}")
 def delete_scan(scan_id: str, user: CurrentUser, db: DbSession):
+    """Delete one scan, its stored image, and record that it happened.
+
+    The audit row is written **before** the delete and names only the scan id and
+    whether an image was unlinked. It must not carry the prediction or the image
+    key: the row outlives the scan, so anything copied into it would undo the
+    deletion the user just asked for.
+    """
     scan = db.scalar(select(SkinScan).where(SkinScan.id == scan_id, SkinScan.user_id == user.id))
     if scan is None:
         raise HTTPException(status_code=404, detail="Scan not found")
+    had_image = scan.image is not None
     if scan.image:
         stored_path = settings.local_storage_path / scan.image.storage_key
         if stored_path.is_file():
             stored_path.unlink()
+    record_audit(
+        db,
+        action="SCAN_DELETED",
+        actor_user_id=user.id,
+        entity_type="skin_scan",
+        entity_id=scan.id,
+        details={"image_unlinked": had_image},
+    )
     db.delete(scan)
     db.commit()
     return {"success": True}
