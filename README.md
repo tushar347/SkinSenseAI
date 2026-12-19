@@ -25,15 +25,27 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 
 | Feature | Status | Evidence / note |
 |---|---|---|
-| Auth: register, login, refresh rotation, logout, current user | In progress | `tests/test_core_api.py`. Dev-only defaults; hardening is M0 |
-| Roles and server-side RBAC | In progress | Admin/research/seller/moderator checks exist; not every protected route has a test yet |
-| Per-purpose consent (scan, image history, research training) | In progress | `tests/test_core_api.py`; image-history consent is not yet enforced |
+| Auth: register, login, refresh rotation, logout, current user | In progress | `tests/test_core_api.py` |
+| Email and phone verification | Mock-only | `backend/app/api/verification.py`, `tests/test_verification.py` (43 tests). Hashed single-use codes, per-code attempt counter, E.164 numbers. **Codes are delivered only by the console sender in development** — no real provider is wired, so nothing is actually delivered anywhere else |
+| `frontend/app/verification` verification page | Done | Send, confirm, change number. Shows no code, because the API never returns one |
+| Optional TOTP 2FA for seller and admin | Done | `backend/app/api/two_factor.py`, `tests/test_two_factor.py` (54 tests), `tests/test_totp.py` (30 tests, RFC 4226/6238 vectors). A password alone never yields tokens for an account with a confirmed factor |
+| `frontend/app/security` two-factor setup | Done | Setup, confirmation, recovery codes, disable, regenerate. Shows a setup key, not a QR code |
+| `frontend/app/sessions` device list | Done | Static page; the backend routes carry the RBAC and ownership checks |
+| httpOnly cookie auth + CSRF protection | Done | `backend/app/api/cookies.py`, `tests/test_cookies.py` (26 tests). `Bearer` headers still accepted |
+| Session and device management | Done | `backend/app/api/sessions.py`, `tests/test_sessions.py` (26 tests). Revoking a session kills its access tokens immediately |
+| Roles and server-side RBAC | Done | `tests/test_rbac.py` — every privileged route is discovered from the route table and refused for a customer, and the suite fails if a new privileged route's path parameter has no test sample |
+| Separate login pages per role | Done | `/login`, `/seller/login`, `/admin/login` share `frontend/components/LoginForm.tsx` and one auth backend. The pages differ only in where they land; the server does not check which door was used |
+| Role-aware navigation | Done | `frontend/components/WorkspaceNav.tsx`, `frontend/lib/roles.ts`. Shows links for the roles that can use them. Presentation only — the server still checks every route |
+| Seller application and admin approval | Done | `backend/app/api/admin.py`, `tests/test_seller_approval.py` (19 tests; mutation-verified). Approval grants the `SELLER` role, which is what actually permits listing products. The seller **portal** (product CRUD, fulfilment, payouts) is M5; `/seller` is the entry point that exists today |
+| Audit logging for sensitive actions | Done | `backend/app/api/audit.py`, `tests/test_audit.py`, `tests/test_audit_actions.py`. Credential-shaped keys are redacted before the row is written. Covers login, consent change, scan delete, seller approval, the 2FA events, contact verification, session revocation, account deletion and model registration. A **failed** login is logged, not audited — an audit row would make that path slower than the unknown-email one and undo the timing equalisation |
+| Account deletion and data export | Done | `backend/app/api/privacy.py`, `tests/test_privacy.py`. Deletion is a hard delete and requires the current password |
+| Per-purpose consent (scan, image history, research training) | In progress | `tests/test_core_api.py`, `tests/test_foundation.py`; image-history consent is enforced |
 | Skin scan with quality gate and persistence | In progress | `tests/test_core_api.py`, `tests/test_quality.py`. Returns **mock** results today |
-| Real model inference | Planned | No servable checkpoint exists; blocked by the training bug in M0 |
-| Six-class SkinDisNet training pipeline | In progress | `ai/training/train.py` — currently cannot finish a run |
-| Dataset and model registry | In progress | `tests/test_manifest_validation.py`; activation not wired to inference |
+| Real model inference | Planned | Resolution order is registry → `AI_MODEL_PATH` → dev mock, but no servable checkpoint exists |
+| Six-class SkinDisNet training pipeline | In progress | `ai/training/train.py` — a 24-image smoke run reaches `COMPLETED` and writes all artifacts; no real dataset run has been attempted |
+| Dataset and model registry | In progress | `tests/test_manifest_validation.py`; activation is wired into inference resolution |
 | Product catalog, ingredients, owned products | In progress | `tests/test_core_api.py` |
-| Deterministic routine output | In progress | `/api/v1/routine`; frontend page is Planned |
+| Deterministic routine output | In progress | `/api/v1/routine` and `frontend/app/routine/page.tsx` |
 | Product scanner (barcode + OCR) | Mock-only | `OCR_UNAVAILABLE` unless OCR libraries are installed |
 | Marketplace cart, checkout, orders | Mock-only | `MockPaymentProvider`; no real gateway |
 | Community posts, comments, reports | In progress | Basic routes; moderation tooling is Planned |
@@ -55,7 +67,7 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 |---|---|
 | Backend | Python 3.12, FastAPI, Uvicorn, Pydantic v2 |
 | Data | SQLAlchemy 2.0, Alembic; SQLite by default, PostgreSQL optional |
-| Auth | Argon2 password hashing, JWT access tokens, hashed rotating refresh tokens |
+| Auth | Argon2 password hashing, JWT access tokens, hashed rotating refresh tokens, httpOnly cookies + CSRF, optional TOTP 2FA, mock email/phone verification |
 | AI | PyTorch, torchvision, scikit-learn, Pillow |
 | Frontend | Next.js 15 (App Router), React 19, TypeScript |
 | Ops | Docker, docker-compose |
@@ -65,7 +77,7 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 ```mermaid
 flowchart TD
     U["Browser"] --> FE["Next.js 15 App Router"]
-    FE -->|"Bearer JWT"| API["FastAPI modular monolith"]
+    FE -->|"httpOnly cookie + X-CSRF-Token"| API["FastAPI modular monolith"]
     API --> AUTH["Auth, RBAC, consent"]
     API --> SCAN["Scan: quality gate → predictor"]
     API --> CAT["Catalog, owned products, routine"]

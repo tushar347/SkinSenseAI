@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiRequest } from "../../lib/api";
+import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
 
 type Product = {
   id: string;
@@ -19,20 +19,19 @@ export default function MarketplacePage() {
       .catch(() => setMessage("Products are unavailable."));
   }, []);
   async function add(productId: string) {
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (!raw) {
-      window.location.href = "/login";
-      return;
-    }
-    await apiRequest(
-      "/api/v1/marketplace/cart/items",
-      {
+    try {
+      await apiRequest("/api/v1/marketplace/cart/items", {
         method: "POST",
         body: JSON.stringify({ product_id: productId, quantity: 1 }),
-      },
-      JSON.parse(raw).access_token,
-    );
-    setMessage("Added to your local cart.");
+      });
+      setMessage("Added to your local cart.");
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 401) {
+        redirectToLogin();
+        return;
+      }
+      setMessage(reason instanceof Error ? reason.message : "Could not add.");
+    }
   }
   return (
     <main className="shell">

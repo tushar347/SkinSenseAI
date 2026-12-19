@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiRequest } from "../../lib/api";
+import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
 
 type RoutineItem = {
   product_id: string | null;
@@ -58,16 +58,17 @@ export default function RoutinePage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (!raw) {
-      window.location.href = "/login";
-      return;
-    }
-    apiRequest<Routine>("/api/v1/routine", {}, JSON.parse(raw).access_token)
+    apiRequest<Routine>("/api/v1/routine")
       .then(setRoutine)
-      .catch((reason) =>
-        setError(reason instanceof Error ? reason.message : "Unable to load routine"),
-      )
+      .catch((reason) => {
+        if (reason instanceof ApiError && reason.status === 401) {
+          redirectToLogin();
+          return;
+        }
+        setError(
+          reason instanceof Error ? reason.message : "Unable to load routine",
+        );
+      })
       .finally(() => setLoading(false));
   }, []);
 

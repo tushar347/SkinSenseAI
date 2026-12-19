@@ -21,6 +21,24 @@ LIMITS: dict[str, tuple[int, int]] = {
     "auth_refresh": (30, 300),
     "auth_forgot_password": (5, 900),
     "auth_reset_password": (5, 900),
+    # A challenge token proves only that the password step passed, so the second
+    # factor gets its own bucket: six digits is a small space and a five-minute
+    # challenge would otherwise leave room to brute-force it.
+    "auth_2fa_login": (10, 300),
+    "auth_2fa_setup": (5, 900),
+    "auth_2fa_verify": (10, 300),
+    "auth_2fa_disable": (5, 900),
+    "auth_2fa_recovery_codes": (3, 900),
+    "auth_2fa_admin_reset": (10, 900),
+    # Verification codes are six digits, so both the sends and the guesses are
+    # limited per account, not only per IP.
+    "verification_send": (5, 900),
+    "verification_confirm": (10, 900),
+    # Irreversible, so the limit is deliberately tight.
+    "account_delete": (3, 900),
+    "account_export": (10, 900),
+    "session_revoke": (30, 300),
+    "session_revoke_all": (5, 900),
     "skin_scan": (20, 300),
     "scanner_inspect": (20, 300),
     "community_post": (10, 300),

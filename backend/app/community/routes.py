@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from backend.app.api.deps import CurrentUser, DbSession
-from backend.app.auth import roles_for
+from backend.app.api.rbac import ModeratorUser
 from backend.app.db.models import CommunityComment, CommunityPost, CommunityReport
 
 
@@ -59,7 +59,5 @@ def report(post_id: str, payload: ReportRequest, user: CurrentUser, db: DbSessio
 
 
 @router.get("/reports")
-def reports(user: CurrentUser, db: DbSession):
-    if not roles_for(user).intersection({"MODERATOR", "ADMIN", "OWNER"}):
-        raise HTTPException(status_code=403, detail="Moderator permission required")
+def reports(user: ModeratorUser, db: DbSession):
     return db.scalars(select(CommunityReport).order_by(CommunityReport.created_at.desc())).all()

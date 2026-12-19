@@ -53,9 +53,14 @@ Tasks
 - Account deletion and data export.
 
 Done when
-- [ ] Every protected route has an RBAC test that fails without the role.
-- [ ] Sensitive actions (login, consent change, scan delete, role change, model activation) write audit rows.
-- [ ] A user can export their data and delete their account, including stored images.
+- [ ] Every protected route has an RBAC test that fails without the role. — **done** (`tests/test_rbac.py`; mutation-verified)
+- [ ] One user table, roles customer/seller/admin, separate login pages on one auth backend. — **done** (`frontend/components/LoginForm.tsx` shared by `/login`, `/seller/login`, `/admin/login`; `frontend/components/WorkspaceNav.tsx` for role-aware navigation; `backend/app/api/admin.py` grants the `SELLER` role on approval, `tests/test_seller_approval.py`). The three pages are **one auth backend and three landing pages**: the server does not check which door was used, because the role is already discoverable by anybody who can sign in and a portal check would only add a lockout path. The seller portal itself (product CRUD, fulfilment, payouts) is M5; `/seller` is the entry point that exists today.
+- [ ] Sensitive actions (login, consent change, scan delete, role change, model activation) write audit rows. — **done** (`tests/test_audit_actions.py`, mutation-verified). Login success, consent change and scan delete now write rows alongside the model registry, account deletion, session revocation, the 2FA events, contact verification and seller approval. A **failed** login is logged rather than audited on purpose: an audit row costs a database round trip, so recording only the failures of accounts that exist would make that path measurably slower than the unknown-email path and reintroduce the timing difference the dummy-hash equalisation removes.
+- [ ] A user can export their data and delete their account, including stored images. — **done** (`tests/test_privacy.py`)
+- [ ] CSRF protection. — **done** (`backend/app/api/cookies.py`, `tests/test_cookies.py`; mutation-verified)
+- [ ] Session/device management. — **done** (`backend/app/api/sessions.py`, `tests/test_sessions.py`; mutation-verified)
+- [ ] Optional 2FA for admin and seller. — **done** (`backend/app/api/two_factor.py`, `tests/test_two_factor.py`; mutation-verified. A password alone never yields tokens for an account with a confirmed factor. No QR code — a setup key is shown instead)
+- [ ] Email/phone verification. — **Mock-only** (`backend/app/api/verification.py`, `tests/test_verification.py`; mutation-verified). The codes, the hashing, the single-use and attempt rules and the audit rows are real and tested. **Delivery is not**: the only senders that exist print to the console in development and refuse to emit elsewhere, so nothing is delivered until an M8 provider is wired. It is deliberately not a login gate, so existing accounts are unaffected.
 
 ## M2 — Customer experience
 

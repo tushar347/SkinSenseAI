@@ -9,13 +9,15 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.app.db.base import Base
 from backend.app.db.models import Product
-from backend.app.db.session import get_db
+from backend.app.db.session import enable_sqlite_foreign_keys, get_db
 from backend.app.main import app
 
 
 @pytest.fixture()
 def client(tmp_path: Path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
+    engine = enable_sqlite_foreign_keys(
+        create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
+    )
     Base.metadata.create_all(engine)
     session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
@@ -43,6 +45,9 @@ def test_registration_duplicate_and_protected_route(client) -> None:
     headers = register(test_client, "person@example.com")
     assert test_client.post("/api/v1/auth/register", json={"email": "person@example.com", "password": "password123"}).status_code == 409
     assert test_client.get("/api/v1/auth/me", headers=headers).status_code == 200
+    # Registration also set an httpOnly access cookie, so "no credentials" has to
+    # mean no header *and* no cookie — dropping the header alone still authenticates.
+    test_client.cookies.clear()
     assert test_client.get("/api/v1/auth/me").status_code == 401
 
 
