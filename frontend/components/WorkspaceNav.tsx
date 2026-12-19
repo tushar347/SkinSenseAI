@@ -1,12 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ApiError, apiRequest, redirectToLogin } from "../lib/api";
 import { LanguageToggle, useT, type TranslationKey } from "../lib/i18n";
 import { isAdmin, isResearcher, isSeller } from "../lib/roles";
+import { useUser } from "../lib/user";
 import { Mascot } from "./ui";
-
-type Me = { email: string; roles: string[] };
 
 type NavLink = {
   href: string;
@@ -48,9 +46,12 @@ const WORKSPACE_LINKS: NavLink[] = [
  * the server checks the role on every one of these routes, so hiding a link buys
  * tidiness and nothing else.
  *
- * The roles are read from `/api/v1/auth/me`, which requires a live session. A
- * 401 sends the visitor to sign in rather than rendering an empty bar, because
- * an empty bar would look like a broken page rather than a signed-out one.
+ * The account comes from `useUser`, so this bar and any page that also needs the
+ * account share one `/auth/me` request instead of making one each. A 401 has
+ * already been through the refresh interceptor by the time the provider sees it,
+ * so a redirect here means the session really is gone; the provider redirects
+ * rather than rendering an empty bar, because an empty bar would look like a
+ * broken page rather than a signed-out one.
  *
  * The list is wrapped in a `<details>` rather than a hamburger button. It is
  * keyboard-operable and screen-reader-legible with no JavaScript and no ARIA
@@ -60,25 +61,9 @@ const WORKSPACE_LINKS: NavLink[] = [
  */
 export function WorkspaceNav() {
   const t = useT();
-  const [me, setMe] = useState<Me | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const { me, error } = useUser();
   const [open, setOpen] = useState(false);
   const [wide, setWide] = useState(false);
-
-  // `[]` and not `[t]`: `t` changes identity whenever the language changes, and
-  // depending on it would re-fetch `/auth/me` on every language switch. The
-  // fallback string is resolved at render time instead, where it belongs.
-  useEffect(() => {
-    apiRequest<Me>("/api/v1/auth/me")
-      .then(setMe)
-      .catch((reason: unknown) => {
-        if (reason instanceof ApiError && reason.status === 401) {
-          redirectToLogin();
-          return;
-        }
-        setError(reason);
-      });
-  }, []);
 
   // Above 980px the stylesheet hides the <summary>, so a collapsed <details>
   // would hide the links with no way to reopen them. Tracking the breakpoint
