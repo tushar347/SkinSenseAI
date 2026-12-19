@@ -98,7 +98,7 @@ entry, and a mock fallback flagged in the API response.
 | M3.8 | Recommendation engine | Hybrid rules + content similarity, budget filter, Bangladesh availability, seller rating, diversity. |
 | M3.9 | Routine engine | AM/PM steps, layering order, ingredient conflicts, weekly schedule; adapts to feedback and progress. |
 | M3.10 | Progress tracking | Same quality gate across scans; trend charts; no medical claims. |
-| M3.11 | AI agent | LLM adapter (mock + real via env), RAG over `docs/knowledge/*.md`, six tools, guardrails, escalation triggers, prompt-injection defences, per-user rate limits, full tool-call logging. |
+| M3.11 | AI agent | **Mock-only, shipped.** LLM adapter (mock default; real only with `OLLAMA_ENABLED`), six read-only tools, guardrails, escalation triggers, prompt-injection defences, per-account rate limits, full tool-call logging by shape. **RAG is not built**: `docs/knowledge/` does not exist and unreviewed skincare copy will not be written to fill it, so `knowledge_search` reports the absence. Triage rules are English-only. 219 tests, mutation-verified 36/36. |
 | M3.12 | Weather → tip engine | Rules + mock weather, run by the daily scheduler. |
 | M3.13 | Community safety | Toxicity/spam filter, fake-review and counterfeit heuristics feeding the moderation queue. |
 | M3.14 | Data + training pipeline | Tooling only; no downloads; smoke-train only. |

@@ -112,6 +112,10 @@ AUTHENTICATED_ROUTES = {
     ("POST", "/api/v1/verification/confirm"): "own verification code",
     # Regional, not per-user data.
     ("GET", "/api/v1/weather"): "regional weather, not user data",
+    # Own data only: the agent reads the caller's scans, cabinet, routine and
+    # skin profile, and every read is scoped by the user id the server passes —
+    # never by anything in the request body.
+    ("POST", "/api/v1/agent/ask"): "reads only the caller's own rows",
 }
 
 # A concrete value for every path parameter, so the route matches before any 404.
