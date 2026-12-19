@@ -21,6 +21,15 @@ LIMITS: dict[str, tuple[int, int]] = {
     "auth_refresh": (30, 300),
     "auth_forgot_password": (5, 900),
     "auth_reset_password": (5, 900),
+    # A challenge token proves only that the password step passed, so the second
+    # factor gets its own bucket: six digits is a small space and a five-minute
+    # challenge would otherwise leave room to brute-force it.
+    "auth_2fa_login": (10, 300),
+    "auth_2fa_setup": (5, 900),
+    "auth_2fa_verify": (10, 300),
+    "auth_2fa_disable": (5, 900),
+    "auth_2fa_recovery_codes": (3, 900),
+    "auth_2fa_admin_reset": (10, 900),
     # Irreversible, so the limit is deliberately tight.
     "account_delete": (3, 900),
     "account_export": (10, 900),

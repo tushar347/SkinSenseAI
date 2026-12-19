@@ -8,6 +8,9 @@ marks the imported starting codebase, not a shipped product.
 ## [Unreleased]
 
 ### Added
+- **Optional TOTP two-factor authentication** (`backend/app/api/two_factor.py`, `backend/app/core/totp.py`, `backend/app/core/crypto.py`). Opt-in for seller and admin accounts. `/auth/login` returns a short-lived challenge instead of tokens when a second factor is owed; only `POST /auth/login/2fa` mints a session. The secret is Fernet-encrypted at rest, codes are single use inside their 30-second step, and ten single-use recovery codes are issued at confirmation. `POST /two-factor/admin-reset/{user_id}` is the escape hatch for a lost device.
+- `alembic/versions/0005_two_factor.py` — the `two_factor_credentials` table.
+- `frontend/app/security/page.tsx` — setup, confirmation, recovery codes, disable and regenerate. `frontend/app/login/page.tsx` now has a second step.
 - **Session and device management** (`backend/app/api/sessions.py`). Users can list their signed-in devices and revoke one, all others, or every session. Access tokens carry the session they belong to, so revocation takes effect on the next request instead of when the token expires.
 - `frontend/app/sessions/page.tsx` — the device list, with per-device and bulk sign-out.
 - `alembic/versions/0004_session_devices.py` — `user_agent`, `ip_address` and `last_used_at` on `user_sessions`.
@@ -30,6 +33,8 @@ marks the imported starting codebase, not a shipped product.
 - `.gitignore` extended additively for secrets, databases, image folders, model checkpoints, caches, logs, build output, agent working state and backups.
 
 ### Changed
+- `/api/v1/auth/login` now answers `LoginResponse`: either a token pair, or `two_factor_required` plus a challenge token — never both. Clients that only read `access_token` keep working for accounts without a second factor.
+- `GET /api/v1/account/export` reports whether a second factor exists, but never the secret or the recovery-code hashes; exporting a credential would turn a data export into a 2FA bypass.
 - `frontend/lib/api.ts` rewritten: `credentials: "include"`, an `ApiError` carrying the HTTP status, the CSRF header echoed from the cookie on unsafe methods, and an `apiUpload()` multipart helper. Twelve pages no longer read or write `localStorage`.
 - `backend/app/auth.py::get_current_user` takes a `Request` and enforces CSRF for cookie-authenticated unsafe requests. `Bearer` headers still work and take precedence, so the OpenAPI docs and non-browser clients are unaffected.
 - `backend/app/db/session.py` — SQLite `PRAGMA foreign_keys` is now enabled per connection, so the `ON DELETE CASCADE` / `SET NULL` declared on 17 user-owned columns actually run.
@@ -39,6 +44,7 @@ marks the imported starting codebase, not a shipped product.
 - `README.md` rewritten as a product README with an honest per-feature status table. The previous README is preserved in git history and in the backup folder.
 
 ### Fixed
+- **Confirming a 2FA setup spent the time step the user then needed.** The replay guard recorded the step during confirmation, so signing in within the same 30-second window was refused a code that had never been used. Confirmation now verifies possession without consuming it.
 - **Revoking a session did not revoke it.** The row was marked `revoked_at`, but the access token already issued kept working until it expired. Tokens now carry a session id and the session must be live.
 - **An expired session still authenticated.** The expiry check existed only in `/auth/refresh`.
 - **`/api/v1/auth/logout` did nothing for a bearer caller.** It matched only on the refresh-token hash, which an `Authorization`-only request does not send. It now falls back to the access token's session id.
@@ -52,9 +58,11 @@ marks the imported starting codebase, not a shipped product.
 ### Known issues
 - No servable model checkpoint exists; scans return mock results. No real dataset training run has been attempted.
 - The rate limiter is in-process and keyed by IP, which is unsafe behind Bangladeshi carrier NAT and wrong for multi-worker deployment.
-- `alembic/versions/0001_initial.py` and `0003_marketplace_community.py` build tables from live `Base.metadata` instead of explicit `op.create_table`, so a future model change silently changes what those migrations do. This is no longer hypothetical: `0004_session_devices` had to be written defensively because of it.
+- `alembic/versions/0001_initial.py` and `0003_marketplace_community.py` build tables from live `Base.metadata` instead of explicit `op.create_table`, so a future model change silently changes what those migrations do. This is no longer hypothetical: `0004_session_devices` and `0005_two_factor` both had to be written defensively because of it.
 - The frontend has no refresh-on-401 retry; an expired access cookie sends the user to `/login`.
-- No email/phone verification and no 2FA.
+- **Rotating `SECRET_KEY` makes every stored 2FA secret unreadable**, because the encryption key is derived from it. A rotation runbook has to disable 2FA first. Tracked as TODO(M9).
+- 2FA shows a setup key rather than a QR code, because `qrcode` is not a dependency. `POST /two-factor/admin-reset/{user_id}` has no admin UI yet.
+- No email/phone verification.
 
 ## [v0.1.0-baseline] — 2026-12-19
 

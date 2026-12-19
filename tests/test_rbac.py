@@ -32,6 +32,7 @@ PUBLIC_ROUTES = {
     ("GET", "/api/v1/community/posts"): "public community feed",
     ("POST", "/api/v1/auth/register"): "account creation",
     ("POST", "/api/v1/auth/login"): "credential exchange",
+    ("POST", "/api/v1/auth/login/2fa"): "second factor exchange; a challenge token is not a credential",
     ("POST", "/api/v1/auth/refresh"): "token rotation",
     ("POST", "/api/v1/auth/logout"): "revokes by token, needs no session",
     ("POST", "/api/v1/auth/forgot-password"): "reset request, generic response",

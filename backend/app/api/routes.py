@@ -9,18 +9,27 @@ from sqlalchemy import select
 
 from ai.inference.quality import assess_image_quality
 from ai.inference.service import predict
+from backend.app.api.audit import record as record_audit
 from backend.app.api.cookies import clear_auth_cookies, read_access_token, read_refresh_token, set_auth_cookies
 from backend.app.api.deps import CurrentUser, DbSession
 from backend.app.api.ratelimit import check as rate_limit_check
 from backend.app.api.ratelimit import client_key
 from backend.app.api.rbac import AdminUser
 from backend.app.api.sessions import enforce_session_cap
+from backend.app.api.two_factor import (
+    create_challenge,
+    credential_for,
+    decode_challenge,
+    second_factor_required,
+    verify_second_factor,
+)
 from backend.app.api.uploads import safe_storage_key, sniff_image
 from backend.app.api.schemas import (
     ConsentResponse,
     ConsentUpdate,
     ImageQualityResponse,
     LoginRequest,
+    LoginResponse,
     ProfileResponse,
     ProfileUpdate,
     RefreshRequest,
@@ -28,6 +37,7 @@ from backend.app.api.schemas import (
     ScanResponse,
     SkinProfileResponse,
     SkinProfileUpdate,
+    TwoFactorLoginRequest,
     TokenResponse,
     UserResponse,
     IngredientResponse,
@@ -136,8 +146,19 @@ def register(payload: RegisterRequest, request: Request, response: Response, db:
     return issue_tokens(db, user, response, request)
 
 
-@router.post("/auth/login", response_model=TokenResponse)
+@router.post("/auth/login", response_model=LoginResponse)
 def login(payload: LoginRequest, request: Request, response: Response, db: DbSession):
+    """Exchange a password for tokens — or, when a second factor is owed, for a challenge.
+
+    The password is verified first and the account lookup is unchanged, so the
+    timing equalisation below still holds: an unknown email and a wrong password
+    cost the same and return the same 401.
+
+    When the account has a **confirmed** second factor, no session is created and
+    no cookie is set. The caller gets a short-lived challenge instead, which only
+    `/auth/login/2fa` can turn into tokens. That is the whole point of this
+    module: a stolen password must not be enough.
+    """
     rate_limit_check("auth_login", client_key(request))
     user = db.scalar(select(User).where(User.email == payload.email.lower()))
     # Verify against a dummy hash when the account is unknown so that response
@@ -147,7 +168,43 @@ def login(payload: LoginRequest, request: Request, response: Response, db: DbSes
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not verify_password(payload.password, user.password_hash) or not user.is_active:
         raise HTTPException(status_code=401, detail="Invalid email or password")
-    return issue_tokens(db, user, response, request)
+    if second_factor_required(db, user.id):
+        return LoginResponse(two_factor_required=True, challenge_token=create_challenge(user.id))
+    tokens = issue_tokens(db, user, response, request)
+    return LoginResponse(access_token=tokens.access_token, refresh_token=tokens.refresh_token)
+
+
+@router.post("/auth/login/2fa", response_model=LoginResponse)
+def login_two_factor(payload: TwoFactorLoginRequest, request: Request, response: Response, db: DbSession):
+    """Finish a sign-in by presenting the second factor.
+
+    Rate-limited on its own bucket: the challenge token proves only that the
+    password step succeeded, and without a separate limit a 6-digit code could
+    be brute-forced inside the challenge's five-minute lifetime.
+    """
+    rate_limit_check("auth_2fa_login", client_key(request))
+    user_id = decode_challenge(payload.challenge_token)
+    user = db.scalar(select(User).where(User.id == user_id, User.is_active.is_(True)))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    credential = credential_for(db, user.id)
+    if credential is None or not credential.enabled:
+        # The factor was removed between the two steps. Refuse rather than
+        # quietly downgrading to a password-only sign-in.
+        raise HTTPException(status_code=401, detail="Two-factor authentication is not enabled for this account")
+
+    method = verify_second_factor(db, credential, payload.code)
+    record_audit(
+        db,
+        action="TWO_FACTOR_LOGIN",
+        actor_user_id=user.id,
+        entity_type="user",
+        entity_id=user.id,
+        details={"method": method},
+    )
+    db.commit()
+    tokens = issue_tokens(db, user, response, request)
+    return LoginResponse(access_token=tokens.access_token, refresh_token=tokens.refresh_token)
 
 
 @router.post("/auth/refresh", response_model=TokenResponse)

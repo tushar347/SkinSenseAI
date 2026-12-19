@@ -41,6 +41,7 @@ from backend.app.db.models import (
     ScanImage,
     Seller,
     SkinScan,
+    TwoFactorCredential,
     UserSession,
 )
 
@@ -96,6 +97,7 @@ def export_my_data(request: Request, user: CurrentUser, db: DbSession):
     orders = db.scalars(select(Order).where(Order.user_id == user.id)).all()
     cart = db.scalar(select(Cart).where(Cart.user_id == user.id))
     seller = db.scalar(select(Seller).where(Seller.user_id == user.id))
+    credential = db.scalar(select(TwoFactorCredential).where(TwoFactorCredential.user_id == user.id))
 
     return {
         "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -173,6 +175,16 @@ def export_my_data(request: Request, user: CurrentUser, db: DbSession):
             for item in db.scalars(select(Notification).where(Notification.user_id == user.id)).all()
         ],
         "seller": {"business_name": seller.business_name, "status": seller.status} if seller else None,
+        # Whether a second factor exists, but never the secret or the recovery
+        # code hashes: those are credentials, not personal data, and exporting
+        # them would turn a data export into a 2FA bypass.
+        "two_factor": {
+            "enabled": bool(credential and credential.enabled),
+            "confirmed_at": credential.confirmed_at.isoformat()
+            if credential and credential.enabled and credential.confirmed_at
+            else None,
+            "recovery_codes_remaining": len(credential.recovery_code_hashes or []) if credential else 0,
+        },
         "active_sessions": db.scalar(
             select(func.count())
             .select_from(UserSession)

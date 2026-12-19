@@ -22,6 +22,13 @@ security problem, and do not include real user data in a report.
 - Users can list their signed-in devices and revoke one, all others, or every session. Revoking someone else's session id returns 404, so the endpoint cannot confirm that another user's session exists.
 - Role checks are enforced **server-side** on every protected route. The frontend only hides UI; it is never the authority.
 - Login is timing-equalized: an unknown email is verified against a dummy hash so response time does not reveal whether an account exists.
+- **Optional TOTP two-factor authentication** is available to seller, admin and owner accounts. When an account has a *confirmed* factor, a correct password returns a short-lived challenge instead of tokens — no session is created and no cookie is set until the second factor is presented. The challenge token carries its own `type`, so it can never be mistaken for an access or refresh token.
+  - The shared secret is **encrypted at rest** (Fernet, AES-128-CBC + HMAC). A database leak is therefore not a 2FA bypass.
+  - The factor stays disabled until the user proves they registered the secret, so a half-finished setup cannot lock anybody out of their own account.
+  - A used code cannot be replayed inside its 30-second step.
+  - Ten single-use recovery codes are issued at confirmation and stored only as SHA-256 hashes. Regenerating them invalidates the previous set immediately.
+  - Turning the factor off, or regenerating recovery codes, requires the current password. A lost device is recovered through an admin reset, which revokes every session of the target account and writes an audit row.
+  - An unreadable stored secret **fails closed**: the login is refused rather than silently downgraded to password-only.
 
 **Authorization and ownership**
 - Ownership is checked on profiles, scans, owned products, carts and orders, so one user cannot read or delete another user's records.
@@ -49,8 +56,9 @@ security problem, and do not include real user data in a report.
 
 - Refuses to start outside development when the JWT signing secret is left at its default or is under 32 characters.
 - Password-reset tokens are never returned in an API response.
-- Rate limiting on login, register, password reset, refresh, scan, account export and account deletion. The limiter is **in-process and per-IP**; a Redis-backed per-account limiter is required before multi-worker deployment.
+- Rate limiting on login, register, password reset, refresh, scan, account export, account deletion and every two-factor step. The limiter is **in-process and per-IP**; a Redis-backed per-account limiter is required before multi-worker deployment.
 - httpOnly cookie auth with double-submit CSRF protection.
+- Optional TOTP two-factor authentication for seller and admin accounts, with an encrypted secret, a replay guard, hashed single-use recovery codes and a fail-closed decryption path.
 - Audit logging for sensitive actions, with credential-shaped keys redacted before the row is written.
 - SQLite foreign-key enforcement is switched on per connection, so `ON DELETE CASCADE`/`SET NULL` actually run.
 
@@ -58,7 +66,7 @@ security problem, and do not include real user data in a report.
 
 - Security headers (CSP, HSTS, frame options).
 - `__Host-` cookie prefixes once the deployment is HTTPS-only.
-- Two-factor authentication for admin and seller accounts.
+- A dedicated encryption key for two-factor secrets, so `SECRET_KEY` can rotate without making every stored factor unreadable. Today the key is derived from `SECRET_KEY`, which means **rotating `SECRET_KEY` requires disabling 2FA first**.
 - Email/phone verification for new accounts.
 - A "new device signed in" notification (needs the M8 messaging adapters).
 - A formal threat-model review and an independent penetration test before launch.

@@ -25,7 +25,9 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 
 | Feature | Status | Evidence / note |
 |---|---|---|
-| Auth: register, login, refresh rotation, logout, current user | In progress | `tests/test_core_api.py`. No email/phone verification and no 2FA yet |
+| Auth: register, login, refresh rotation, logout, current user | In progress | `tests/test_core_api.py`. No email/phone verification yet |
+| Optional TOTP 2FA for seller and admin | Done | `backend/app/api/two_factor.py`, `tests/test_two_factor.py` (54 tests), `tests/test_totp.py` (30 tests, RFC 4226/6238 vectors). A password alone never yields tokens for an account with a confirmed factor |
+| `frontend/app/security` two-factor setup | Done | Setup, confirmation, recovery codes, disable, regenerate. Shows a setup key, not a QR code |
 | `frontend/app/sessions` device list | Done | Static page; the backend routes carry the RBAC and ownership checks |
 | httpOnly cookie auth + CSRF protection | Done | `backend/app/api/cookies.py`, `tests/test_cookies.py` (26 tests). `Bearer` headers still accepted |
 | Session and device management | Done | `backend/app/api/sessions.py`, `tests/test_sessions.py` (26 tests). Revoking a session kills its access tokens immediately |
@@ -60,7 +62,7 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 |---|---|
 | Backend | Python 3.12, FastAPI, Uvicorn, Pydantic v2 |
 | Data | SQLAlchemy 2.0, Alembic; SQLite by default, PostgreSQL optional |
-| Auth | Argon2 password hashing, JWT access tokens, hashed rotating refresh tokens, httpOnly cookies + CSRF |
+| Auth | Argon2 password hashing, JWT access tokens, hashed rotating refresh tokens, httpOnly cookies + CSRF, optional TOTP 2FA |
 | AI | PyTorch, torchvision, scikit-learn, Pillow |
 | Frontend | Next.js 15 (App Router), React 19, TypeScript |
 | Ops | Docker, docker-compose |

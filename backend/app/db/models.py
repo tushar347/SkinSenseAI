@@ -372,3 +372,29 @@ class PasswordResetToken(TimestampMixin, Base):
     token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TwoFactorCredential(TimestampMixin, Base):
+    """A TOTP second factor, opt-in and per user.
+
+    `secret_ciphertext` is a Fernet ciphertext, never the secret itself: anyone
+    who reads this table could otherwise generate valid codes forever, which
+    would make a database leak a complete 2FA bypass. It is also excluded from
+    the data export.
+
+    `enabled` stays false until the user proves they scanned the QR by sending a
+    valid code, so nobody can lock themselves out with a secret they never
+    registered in an authenticator app.
+    """
+
+    __tablename__ = "two_factor_credentials"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
+    secret_ciphertext: Mapped[str] = mapped_column(String(500), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # SHA-256 hashes of the single-use recovery codes, like refresh tokens.
+    recovery_code_hashes: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    # Replay guard. A 6-digit code stays valid for its whole 30-second step, so
+    # without this a code seen in transit could be reused inside that window.
+    last_used_step: Mapped[int | None] = mapped_column(Integer)

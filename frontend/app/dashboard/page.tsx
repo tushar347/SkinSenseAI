@@ -75,6 +75,9 @@ export default function DashboardPage() {
           <p>
             <a href="/sessions">Review and sign out devices</a>
           </p>
+          <p>
+            <a href="/security">Two-factor authentication</a>
+          </p>
         </article>
         <article>
           <span>STATUS</span>

@@ -27,8 +27,39 @@ class TokenResponse(BaseModel):
     token_type: Literal["bearer"] = "bearer"
 
 
+class LoginResponse(BaseModel):
+    """The two possible answers to `/auth/login`.
+
+    Either a token pair, or a short-lived challenge that must be exchanged for
+    one at `/auth/login/2fa`. Never both: an account with a confirmed second
+    factor must not receive tokens from a password alone, so `access_token` is
+    absent and `two_factor_required` is true.
+
+    `two_factor_required` is always present, so a client can branch on it without
+    guessing from a missing field.
+    """
+
+    access_token: str | None = None
+    refresh_token: str | None = None
+    token_type: Literal["bearer"] = "bearer"
+    two_factor_required: bool = False
+    challenge_token: str | None = None
+
+
 class RefreshRequest(BaseModel):
     refresh_token: str
+
+
+class TwoFactorLoginRequest(BaseModel):
+    """The second step of a sign-in: the challenge plus one code.
+
+    `code` is deliberately unconstrained beyond length: a TOTP code is six
+    digits, a recovery code is ten letters and digits, and a too-strict schema
+    would leak which kind is expected.
+    """
+
+    challenge_token: str = Field(min_length=1, max_length=1024)
+    code: str = Field(min_length=1, max_length=32)
 
 
 class UserResponse(BaseModel):

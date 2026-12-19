@@ -54,10 +54,11 @@ Tasks
 
 Done when
 - [ ] Every protected route has an RBAC test that fails without the role. — **done** (`tests/test_rbac.py`; mutation-verified)
-- [ ] Sensitive actions (login, consent change, scan delete, role change, model activation) write audit rows. — **partial**: the shared write path exists and the model registry, account deletion and session revocation use it; login, consent change and scan delete are not yet recorded
+- [ ] Sensitive actions (login, consent change, scan delete, role change, model activation) write audit rows. — **partial**: the shared write path exists and the model registry, account deletion, session revocation and the 2FA events use it; login, consent change and scan delete are not yet recorded
 - [ ] A user can export their data and delete their account, including stored images. — **done** (`tests/test_privacy.py`)
 - [ ] CSRF protection. — **done** (`backend/app/api/cookies.py`, `tests/test_cookies.py`; mutation-verified)
 - [ ] Session/device management. — **done** (`backend/app/api/sessions.py`, `tests/test_sessions.py`; mutation-verified)
+- [ ] Optional 2FA for admin and seller. — **done** (`backend/app/api/two_factor.py`, `tests/test_two_factor.py`; mutation-verified. A password alone never yields tokens for an account with a confirmed factor. No QR code — a setup key is shown instead)
 
 ## M2 — Customer experience
 
