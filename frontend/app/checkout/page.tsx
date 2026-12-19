@@ -27,6 +27,12 @@ function taka(value: number): string {
   return `BDT ${value.toLocaleString("en-BD")}`;
 }
 
+/** Pull the vanished product ids out of checkout's 409, or nothing if it has none. */
+function vanishedProductIds(reason: ApiError): string[] {
+  const ids = reason.details.product_ids;
+  return Array.isArray(ids) ? ids.map(String) : [];
+}
+
 /**
  * Checkout, against the mock payment provider.
  *
@@ -37,11 +43,15 @@ function taka(value: number): string {
  *
  * The page is explicit that no money moves. A mock payment that looks like a
  * real one is how somebody ends up believing they have bought something.
+ *
+ * A cart item whose product is gone makes the server refuse with 409 instead of
+ * dropping the item, so the order total here is always the total that was charged.
  */
 export default function CheckoutPage() {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [vanished, setVanished] = useState<string[]>([]);
   const [done, setDone] = useState<CheckoutResult | null>(null);
 
   const { data, error, loading, refresh } = useResource(async () => {
@@ -68,12 +78,26 @@ export default function CheckoutPage() {
   async function placeOrder() {
     setBusy(true);
     setMessage("");
+    setVanished([]);
     try {
       setDone(await apiRequest<CheckoutResult>("/api/v1/marketplace/checkout", {
         method: "POST",
       }));
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 401) return;
+      if (reason instanceof ApiError && reason.status === 409) {
+        const ids = vanishedProductIds(reason);
+        // The server refuses rather than dropping the item, because dropping it
+        // would charge for a basket different from the one reviewed here. Its own
+        // message is English, so the page shows the translated one instead and
+        // sends the caller to the cart, where the remove button is.
+        if (ids.length > 0) {
+          setVanished(ids);
+          return;
+        }
+        // A 409 that names no items is not this case, so fall through and show what
+        // the server said rather than swallowing the refusal.
+      }
       setMessage(reason instanceof Error ? reason.message : t("checkout.failed"));
     } finally {
       setBusy(false);
@@ -145,6 +169,18 @@ export default function CheckoutPage() {
                 {busy ? t("checkout.paying") : t("checkout.payButton")}
               </button>
             </Card>
+
+            {vanished.length > 0 && (
+              <div role="alert" className="notice notice-error">
+                <p>{t("checkout.itemsGone", { count: vanished.length })}</p>
+                <p className="muted">{t("checkout.itemsGoneHelp")}</p>
+                <div className="actions">
+                  <a className="primary" href="/cart">
+                    {t("checkout.backToCart")}
+                  </a>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

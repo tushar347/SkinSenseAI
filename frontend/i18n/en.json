@@ -310,7 +310,10 @@
     "emptyCart": "Your cart is empty, so there is nothing to check out.",
     "successTitle": "Order placed",
     "successBody": "Your mock order was created. Its reference is {reference}.",
-    "viewOrders": "View your orders"
+    "viewOrders": "View your orders",
+    "itemsGone": "{count} item(s) in your cart are no longer available, so the order was not placed.",
+    "itemsGoneHelp": "Nothing was charged. Remove the item from your cart to continue.",
+    "backToCart": "Back to your cart"
   },
   "orders": {
     "title": "Your orders",

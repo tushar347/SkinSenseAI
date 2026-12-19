@@ -9,10 +9,23 @@ const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 /** Error carrying the HTTP status, so callers can tell 401 from 403 from 500. */
 export class ApiError extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  /**
+   * The server's `error.details` object, when it sent one.
+   *
+   * Some refusals are only actionable if the caller can act on the specifics —
+   * checkout's 409 names the cart items whose product is gone. Keeping the
+   * details here means a page does not have to re-parse the response body.
+   */
+  readonly details: Record<string, unknown>;
+  constructor(
+    message: string,
+    status: number,
+    details: Record<string, unknown> = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -63,7 +76,11 @@ async function readError(response: Response): Promise<ApiError> {
   const body = await response.json().catch(() => ({}));
   const message =
     body?.error?.message ?? body?.detail ?? `Request failed (${response.status})`;
-  return new ApiError(message, response.status);
+  const details =
+    body?.error?.details && typeof body.error.details === "object"
+      ? (body.error.details as Record<string, unknown>)
+      : {};
+  return new ApiError(message, response.status, details);
 }
 
 export async function apiRequest<T>(
