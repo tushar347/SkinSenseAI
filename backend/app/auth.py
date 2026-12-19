@@ -7,6 +7,7 @@ from argon2 import PasswordHasher
 from fastapi import Depends, HTTPException, Request, status
 from jose import JWTError, jwt
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import get_settings
@@ -122,11 +123,34 @@ def require_role(*required_roles: str):
 
 
 def find_or_create_role(db: Session, name: str) -> Role:
+    """Return the role row for `name`, creating it if it does not exist.
+
+    `Role.name` is unique, and two concurrent registrations both reach this
+    function before either has committed, so both see `None` and both insert.
+    The loser gets `IntegrityError: UNIQUE constraint failed: roles.name` and,
+    before this was handled, a 500 for a request that had done nothing wrong.
+
+    The recovery is to roll back and read the row the winner committed. That
+    costs one extra round trip only on the losing path, and it is the same
+    pattern the register endpoint uses for a duplicate email.
+    """
     role = db.scalar(select(Role).where(Role.name == name))
-    if role is None:
-        role = Role(name=name)
-        db.add(role)
+    if role is not None:
+        return role
+
+    role = Role(name=name)
+    db.add(role)
+    try:
         db.flush()
+    except IntegrityError:
+        # Another transaction created it between the SELECT and the INSERT.
+        # Roll back so the session is usable again, then re-read. If the row is
+        # still missing the winner has not committed yet, and re-raising is
+        # correct: inventing a role id would be worse than failing.
+        db.rollback()
+        role = db.scalar(select(Role).where(Role.name == name))
+        if role is None:
+            raise
     return role
 
 
