@@ -1,50 +1,44 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { apiRequest, Tokens } from "../../lib/api";
+import { LoginForm } from "../../components/LoginForm";
+import { useT } from "../../lib/i18n";
+import { LanguageToggle } from "../../lib/i18n";
+import { Mascot } from "../../components/ui";
 
 export default function LoginPage() {
-  const [error, setError] = useState("");
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    const data = new FormData(event.currentTarget);
-    try {
-      const tokens = await apiRequest<Tokens>("/api/v1/auth/login", {
-        method: "POST",
-        body: JSON.stringify({
-          email: data.get("email"),
-          password: data.get("password"),
-        }),
-      });
-      localStorage.setItem("skinsense_tokens", JSON.stringify(tokens));
-      window.location.href = "/dashboard";
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to sign in");
-    }
-  }
+  const t = useT();
   return (
     <main className="check shell">
-      <a href="/">Back to SkinSense</a>
-      <h1>Welcome back</h1>
-      <p>Sign in to view your private profile, scans, and routine.</p>
-      <form onSubmit={submit}>
-        <label htmlFor="email">Email</label>
-        <input id="email" name="email" type="email" required />
-        <label htmlFor="password">Password</label>
-        <input id="password" name="password" type="password" required />
-        <button className="primary" type="submit">
-          Sign in
-        </button>
-      </form>
-      {error && (
-        <p role="alert" className="notice">
-          {error}
+      <nav className="nav">
+        <a className="brand" href="/">
+          <Mascot small />
+          <strong>{t("nav.brand")}</strong>
+        </a>
+        <span className="nav-links">
+          <LanguageToggle />
+        </span>
+      </nav>
+
+      <LoginForm
+        heading={t("auth.signInTitle")}
+        lede={t("auth.signInLede")}
+      >
+        <p>
+          <a href="/register">{t("auth.noAccount")}</a>
         </p>
-      )}
-      <p>
-        <a href="/register">Create an account</a>
-      </p>
+        <p>
+          <a href="/forgot-password">{t("auth.forgotPassword")}</a>
+        </p>
+        {/* The three portals are three doors onto one auth backend, so the
+         * links are here for a person who knows which workspace they want —
+         * not as a gate. A customer who signs in here and follows an admin
+         * link is refused by the API, not by this page. */}
+        <p className="muted">
+          {t("auth.workspaceLinks")}{" "}
+          <a href="/seller/login">{t("nav.seller")}</a> ·{" "}
+          <a href="/admin/login">{t("nav.admin")}</a>
+        </p>
+      </LoginForm>
     </main>
   );
 }

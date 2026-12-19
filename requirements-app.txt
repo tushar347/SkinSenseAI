@@ -6,6 +6,9 @@ Pillow>=10,<12
 SQLAlchemy>=2.0,<3
 alembic>=1.14,<2
 argon2-cffi>=23,<26
-python-jose[cryptography]>=3.3,<4
+# >=3.4, not >=3.3: 3.3.0 calls `datetime.utcnow()` inside `jwt.decode`, which
+# is deprecated and warns on every token verification. 3.4.0 also bounds JWE
+# decompression (CVE-2024-33664). See requirements.txt.
+python-jose[cryptography]>=3.4,<4
 pytest>=8,<9
 httpx>=0.27,<1

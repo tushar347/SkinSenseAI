@@ -1,3 +1,12 @@
+# Development stack. **Not a production deployment** — see docs/DEPLOYMENT.md.
+#
+# `APP_ENV` is pinned to `development` on purpose. `Settings.validate_runtime()`
+# refuses to start outside development when `SECRET_KEY` is still the shipped
+# default or `DEV_MOCK_AI` is true, so this file would fail fast rather than
+# quietly serve mock scan results as if they were real. Leaving `APP_ENV` unset
+# happened to work only because `development` is the default — that was an
+# accident, and it is now explicit.
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -9,18 +18,37 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # The backend's command is `alembic upgrade head && uvicorn ...`, so a
+    # database that has started but is not yet accepting connections fails the
+    # whole stack on a cold `docker compose up`. `depends_on` alone only waits
+    # for the container to exist, not for Postgres to be ready, so the readiness
+    # check below is what makes the migration step safe to run at startup.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skinsense -d skinsense"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   backend:
     build:
       context: .
       dockerfile: docker/backend.Dockerfile
     environment:
+      APP_ENV: development
       DATABASE_URL: postgresql+psycopg://skinsense:skinsense-development-only@postgres:5432/skinsense
+      # Development only. Every scan result this produces carries `is_mock=true`,
+      # and the API image ships no torch — see the note at the bottom of
+      # docker/backend.Dockerfile.
       DEV_MOCK_AI: "true"
+      # The shipped default is a public constant. Fine here because APP_ENV is
+      # development; anything else must supply a real one.
+      SECRET_KEY: ${SECRET_KEY:-development-only-not-for-production}
     ports:
       - "8000:8000"
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
 
 volumes:
   postgres_data:

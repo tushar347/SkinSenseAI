@@ -1,0 +1,120 @@
+# Migrations
+
+`alembic upgrade head` is what a deployment runs. `Base.metadata.create_all` is
+what the test fixtures run. **They are different code paths, and
+`tests/test_migration_parity.py` is what keeps them from drifting apart.**
+
+Run them:
+
+```
+alembic upgrade head          # forward
+alembic downgrade base        # all the way back, on a throwaway database only
+alembic current               # which revision this database is at
+alembic history --verbose     # the chain
+```
+
+`alembic/env.py` reads the database URL from `get_settings()`, not from
+`alembic.ini`, so `DATABASE_URL` in the environment or in `.env` decides where
+the migrations go. The `sqlalchemy.url` line in `alembic.ini` is a placeholder
+that is overwritten at import time.
+
+## The one rule
+
+**A new migration names its columns explicitly.** Use `op.create_table` and
+`op.add_column` with the column written out. Do not call
+`Base.metadata.create_all` or build a table from a live model.
+
+The reason is not style. A migration that reads the *current* models produces a
+different schema depending on when it is run, which means it does not describe a
+point in history — it describes whenever you happened to run it. That breaks
+the two things migrations exist for: a database can be rebuilt from scratch and
+arrive at the same place, and an old database can be brought forward one step at
+a time.
+
+## The debt this rule is written against
+
+`0001_initial` and `0003_marketplace_community` do not follow it. Both call
+`Base.metadata.create_all`, so they create whatever the models say **today**.
+
+That is no longer hypothetical, and the evidence is in the chain itself:
+
+- `0004_session_devices` had to ask the database which columns already existed
+  and add only the missing ones, because on a fresh database `0001` had already
+  created `user_agent`, `ip_address` and `last_used_at` from the current models.
+  A plain `op.add_column` failed with `duplicate column name: user_agent`.
+- `0005_two_factor` and `0006_verification` were written the same way for the
+  same reason.
+
+So three of the six revisions are defensive because the first and third are
+not. The inspect-first pattern is a workaround, not a design.
+
+**TODO(M9): rewrite `0001_initial` and `0003_marketplace_community` to use
+explicit `op.create_table`.** Until then:
+
+- The parity test cannot fail for a table created by `0001` or `0003`, because
+  the migration and the models run the same code. It guards the other four
+  revisions, and it starts guarding those two the day they are rewritten. Do
+  not read a green parity run as proof that `0001` is correct.
+- A new column on any table those two revisions create needs the defensive
+  inspect-first guard, or it will fail on a fresh database. Every existing
+  example of this is in `0004`, `0005` and `0006` — copy one.
+
+## Adding a migration
+
+1. `alembic revision -m "what it does"` — do not hand-write the file header.
+2. Name every column. Write the `downgrade()` for real; a migration that cannot
+   go back is a one-way door, and `alembic downgrade` is the first thing anyone
+   reaches for when a deploy goes wrong.
+3. Run `alembic upgrade head` on a **fresh** database and
+   `alembic downgrade base` then `alembic upgrade head` again on a **throwaway**
+   one. The second pass is the one that catches a `downgrade` that drops
+   something the `upgrade` needs.
+4. Run `pytest tests/test_migration_parity.py`.
+5. If the change touches a table that `0001` or `0003` creates, use the
+   inspect-first guard.
+
+The parity test runs the upgrade in a **subprocess** with its own
+`DATABASE_URL`. `env.py` reads `get_settings()` at import time and
+`get_settings` is `lru_cache`d, so an in-process upgrade would either use
+whatever database the test session already configured or mutate global state
+that later tests depend on.
+
+## What the parity test compares
+
+Table names both ways, every column's name, type **including length**, and
+nullability, primary keys, foreign keys **including `ondelete`**, and unique
+constraints and unique indexes.
+
+Length is compared because it is not cosmetic: a migration that created
+`storage_key` as `VARCHAR(200)` where the model says `String(500)` would
+silently truncate a real object-store key, and nothing else would notice. An
+earlier draft of the comparison normalised the length away; mutation testing
+caught it.
+
+`ondelete` is compared because M1-6 turned SQLite foreign-key enforcement on,
+which means the `CASCADE` and `SET NULL` declared on 17 user-owned columns
+actually run. A migration that created the same column with a different action
+would silently change what deleting a user does, and no other test would notice
+— the fixtures delete through the ORM, which cascades in Python regardless.
+
+Uniqueness is compared because A1's registration race depends on it. A1 made
+concurrent duplicate-email registration answer 409 by catching `IntegrityError`
+from the unique constraint; if a migration created `users` without it, the race
+would answer 500 again in production while every test — which uses `create_all`
+— still saw 409.
+
+## SQLite specifics
+
+- `PRAGMA foreign_keys` is a no-op inside a transaction, and SQLAlchemy 2.0
+  opens one on the first `execute`. `enable_sqlite_foreign_keys` in
+  `backend/app/db/session.py` sets it on a raw DBAPI connection for that reason.
+  A migration that needs to create a deliberately broken row has to do the same.
+- `CURRENT_TIMESTAMP` has **one-second** resolution in SQLite, so two rows
+  created in the same second have identical `created_at`. Never order by
+  `created_at` alone — `backend/app/api/sessions.py` adds `last_used_at` and
+  then `id` as tiebreaks for exactly this.
+- SQLite has no `ALTER COLUMN`. A type or nullability change means
+  batch-alter (`op.batch_alter_table`) or a new table plus a copy.
+- `alembic` reports `Will assume non-transactional DDL` on SQLite. A migration
+  that fails halfway leaves the database in a partial state, which is one more
+  reason for the fresh-database run in step 3 above.

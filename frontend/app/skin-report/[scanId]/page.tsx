@@ -1,7 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { use } from "react";
 import { apiRequest } from "../../../lib/api";
+import { useT } from "../../../lib/i18n";
+import { useResource } from "../../../lib/useResource";
+import { WorkspaceNav } from "../../../components/WorkspaceNav";
+import {
+  Badge,
+  Card,
+  ErrorState,
+  Loading,
+  MedicalNotice,
+  Meter,
+  MockBadge,
+} from "../../../components/ui";
 
 type Scan = {
   scan_id: string;
@@ -16,107 +28,151 @@ type Scan = {
   };
   message: string;
   model_version: string;
+  model_name: string;
   mock: boolean;
+  predicted_class_label: string | null;
   probabilities: Record<string, number>;
+  observations: string[];
   safety_notice: string;
+  confidence_category: "LOW" | "MODERATE" | "HIGH";
   created_at: string;
 };
 
-function confidence(status: string, probabilities: Record<string, number>) {
-  const top = Math.max(0, ...Object.values(probabilities));
-  return status === "SUCCESS"
-    ? top >= 0.9
-      ? "HIGH"
-      : top >= 0.75
-        ? "MODERATE"
-        : "LOW"
-    : "LOW";
-}
+const CONFIDENCE_KEY = {
+  HIGH: "report.confidenceHigh",
+  MODERATE: "report.confidenceModerate",
+  LOW: "report.confidenceLow",
+} as const;
 
+/**
+ * One scan's screening result.
+ *
+ * The confidence label comes from the server (`confidence_category`) rather than
+ * being recomputed here. The old page worked it out from the top probability,
+ * which meant the number the user saw and the number the audit trail recorded
+ * were computed by two different pieces of code — and they could disagree.
+ */
 export default function ReportPage({
   params,
 }: {
   params: Promise<{ scanId: string }>;
 }) {
-  const [scan, setScan] = useState<Scan>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (!raw) {
-      window.location.href = "/login";
-      return;
-    }
-    params.then(({ scanId }) =>
-      apiRequest<Scan>(
-        `/api/v1/skin/scans/${scanId}`,
-        {},
-        JSON.parse(raw).access_token,
-      )
-        .then(setScan)
-        .catch((reason) =>
-          setError(
-            reason instanceof Error ? reason.message : "Unable to load report",
-          ),
-        ),
-    );
-  }, [params]);
-  if (error)
-    return (
-      <main className="check shell">
-        <a href="/history">Back to history</a>
-        <p className="notice">{error}</p>
-      </main>
-    );
-  if (!scan)
-    return (
-      <main className="check shell">
-        <p>Loading report...</p>
-      </main>
-    );
-  const top = Object.entries(scan.probabilities).sort(
-    ([, a], [, b]) => b - a,
-  )[0];
+  const { scanId } = use(params);
+  const t = useT();
+  const { data: scan, error, loading, refresh } = useResource(
+    () => apiRequest<Scan>(`/api/v1/skin/scans/${scanId}`),
+    [scanId],
+  );
+
+  const ranked = scan
+    ? Object.entries(scan.probabilities).sort(([, a], [, b]) => b - a)
+    : [];
+  const top = ranked[0];
+
   return (
-    <main className="check shell">
-      <a href="/history">Back to history</a>
-      <p className="eyebrow">Automated screening report</p>
-      <h1>
-        {scan.status === "SUCCESS" && top
-          ? `Possible visible concern: ${top[0]}`
-          : "No reliable screening result"}
-      </h1>
-      <p className="lede">
-        Screening confidence: {confidence(scan.status, scan.probabilities)}
-      </p>
-      <p>{scan.message}</p>
-      <section className="feature-grid">
-        <article>
-          <span>IMAGE QUALITY</span>
-          <h2>{scan.quality?.accepted ? "Accepted" : "Needs retake"}</h2>
-          <p>
-            {scan.quality?.issues?.join(", ") || "No quality issues recorded."}
-          </p>
-        </article>
-        <article>
-          <span>MODEL</span>
-          <h2>{scan.model_version}</h2>
-          <p>
-            {scan.mock
-              ? "Development mock result. Model has not yet been evaluated."
-              : "Approved model result."}
-          </p>
-        </article>
-        <article>
-          <span>OBSERVED SCORES</span>
-          <h2>{top ? top[0] : "Unavailable"}</h2>
-          <p>Scores are screening signals, not clinical probabilities.</p>
-        </article>
-      </section>
-      <p className="notice">{scan.safety_notice}</p>
-      <div className="actions">
-        <a className="primary" href="/routine">
-          View routine
-        </a>
+    <main className="shell">
+      <WorkspaceNav />
+      <div className="check">
+        <p className="eyebrow">{t("report.eyebrow")}</p>
+
+        {loading && <Loading label={t("report.loadingReport")} />}
+        {error !== null && (
+          <ErrorState
+            error={error}
+            onRetry={refresh}
+            title={t("report.loadFailed")}
+          />
+        )}
+
+        {scan && (
+          <>
+            <h1>
+              {scan.status === "SUCCESS" && top
+                ? t("report.possibleConcern", {
+                    label: scan.predicted_class_label ?? top[0],
+                  })
+                : t("report.noResult")}
+            </h1>
+
+            <div className="row">
+              <Badge tone="default">
+                {t("report.confidence")}:{" "}
+                {t(CONFIDENCE_KEY[scan.confidence_category])}
+              </Badge>
+              {scan.mock && <MockBadge />}
+            </div>
+
+            <p className="lede section">{scan.message}</p>
+            {/* The server's `safety_notice` is English-only, so it is not passed
+             * in: doing so would leave an untranslated sentence on a Bangla
+             * page, and the rule that this notice always appears is met by the
+             * component, not by that string. The server copy is still shown, but
+             * in the model's own card where a machine-generated English line
+             * belongs with the rest of the machine-generated output. */}
+            <MedicalNotice />
+
+            <section className="grid grid-3 section">
+              <Card tone="blush">
+                <span className="eyebrow">{t("report.imageQuality")}</span>
+                <h2>
+                  {scan.quality?.accepted
+                    ? t("report.qualityAccepted")
+                    : t("report.qualityRetake")}
+                </h2>
+                <p className="muted">
+                  {scan.quality?.issues?.join(", ") ||
+                    t("report.noQualityIssues")}
+                </p>
+              </Card>
+
+              <Card tone="lavender">
+                <span className="eyebrow">{t("report.model")}</span>
+                <h2>{scan.model_name}</h2>
+                <p className="muted">{scan.model_version}</p>
+                <p className="muted">
+                  {scan.mock ? t("report.mockResult") : t("report.realResult")}
+                </p>
+                <p className="faint">{scan.safety_notice}</p>
+              </Card>
+
+              <Card>
+                <span className="eyebrow">{t("report.observations")}</span>
+                {scan.observations.length === 0 ? (
+                  <p className="muted">{t("report.unavailable")}</p>
+                ) : (
+                  <ul className="list">
+                    {scan.observations.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            </section>
+
+            <section className="section">
+              <h2>{t("report.scores")}</h2>
+              <p className="muted">{t("report.scoresNote")}</p>
+              {ranked.length === 0 ? (
+                <p className="muted">{t("report.unavailable")}</p>
+              ) : (
+                <Card className="stack-tight">
+                  {ranked.map(([label, score]) => (
+                    <Meter key={label} label={label} value={score} />
+                  ))}
+                </Card>
+              )}
+            </section>
+
+            <div className="actions">
+              <a className="primary" href="/routine">
+                {t("report.viewRoutine")}
+              </a>
+              <a className="secondary" href="/skin-check">
+                {t("report.retake")}
+              </a>
+            </div>
+          </>
+        )}
       </div>
     </main>
   );
