@@ -217,6 +217,7 @@
     "model": "Model",
     "mockResult": "Sample result. The model has not yet been evaluated on a real dataset.",
     "realResult": "Approved model result.",
+    "noModelRan": "No model produced this result. The image was rejected, or no approved model could serve.",
     "scores": "Observed scores",
     "scoresNote": "Scores are screening signals, not clinical probabilities.",
     "unavailable": "Unavailable",

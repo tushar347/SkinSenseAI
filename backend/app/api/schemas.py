@@ -127,6 +127,7 @@ class ScanResponse(BaseModel):
     predicted_class: str | None = None
     predicted_class_label: str | None = None
     mock: bool
+    result_source: Literal["model", "mock", "none"]
     observations: list[str] = Field(default_factory=list)
     probabilities: dict[str, float] = Field(default_factory=dict)
     safety_notice: str

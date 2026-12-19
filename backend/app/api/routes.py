@@ -71,6 +71,10 @@ SAFETY_NOTICE = "This is an automated screening result based on visible image ch
 # Confidence bands. Kept here so the route and any future caller agree.
 CONFIDENCE_HIGH = 0.90
 CONFIDENCE_MODERATE = 0.75
+# The statuses in which a predictor actually returned output. Everything else —
+# `QUALITY_REJECTED`, `MODEL_UNAVAILABLE`, `PROCESSING_ERROR` — means no model
+# produced anything, which is a different fact from "a real model produced it".
+MODEL_PRODUCED_STATUSES = frozenset({"SUCCESS", "UNCERTAIN"})
 
 
 def user_response(user: User) -> UserResponse:
@@ -458,6 +462,21 @@ def confidence_category(top_score: float) -> str:
     return "LOW"
 
 
+def result_source(scan: SkinScan) -> str:
+    """Whether a model produced this scan's output: `model`, `mock` or `none`.
+
+    `is_mock: false` does **not** mean a real model answered. A scan rejected by
+    the quality gate, or one answered while no approved model could serve, also
+    carries `mock: false`, because no mock was involved — nothing ran at all.
+    Consumers that read the flag alone therefore present "no result" as an
+    approved-model result. This derives the third state from the stored status
+    rather than adding a column, so it cannot disagree with what was recorded.
+    """
+    if scan.is_mock:
+        return "mock"
+    return "model" if scan.status in MODEL_PRODUCED_STATUSES else "none"
+
+
 def scan_response(scan: SkinScan) -> ScanResponse:
     quality = ImageQualityResponse.model_validate(scan.quality) if scan.quality else None
     prediction = scan.prediction
@@ -474,6 +493,7 @@ def scan_response(scan: SkinScan) -> ScanResponse:
         predicted_class=top_code,
         predicted_class_label=CLASS_LABELS.get(top_code) if top_code else None,
         mock=scan.is_mock,
+        result_source=result_source(scan),
         observations=prediction.observations if prediction else [],
         probabilities=scores,
         safety_notice=scan.safety_notice,

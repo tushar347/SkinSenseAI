@@ -103,14 +103,14 @@ a registry entry, and a mock fallback that is flagged in the API response.
   - splits by **person**, never by image; duplicate/near-duplicate detection across splits;
   - reproducible training (seeds, versioned configs, class weighting, phone-photo augmentation, early stopping, resumable checkpoints);
   - evaluation harness: per-class precision/recall/F1, confusion matrix, calibration (ECE), per-skin-tone and per-lighting breakdowns, abstention rate, a fixed golden set;
-  - release gate: a model cannot be activated unless it passes the thresholds in `config/eval_gates.yaml` — **those thresholds are placeholders for the owner to set**;
+  - release gate: a model cannot be activated unless it passes the thresholds in `config/eval_gates.yaml` — **implemented in `ai/evaluation/gate.py`, and every threshold in the shipped file is `null`, so nothing can be activated until the owner chooses numbers**;
   - model registry with versions, model cards, shadow mode, rollback, drift monitoring, retraining job definition.
 
 Done when
 - [ ] Every M3 service has an interface, a loader, tests, a model card and a registry entry.
 - [ ] Every M3 response that came from a mock is flagged in the payload.
 - [ ] No face recognition, identity matching or face-embedding storage exists anywhere in the codebase.
-- [ ] Activation is blocked unless `config/eval_gates.yaml` passes.
+- [x] Activation is blocked unless `config/eval_gates.yaml` passes. `ai/evaluation/gate.py` refuses on an unset threshold, an unrecognised threshold key, a placeholder status, an unreadable file, a missing metric and an empty group breakdown. Enforced at activation (409), in the predictor loader, and in `resolve_model_source` so `/health` cannot claim a refused artifact is serving. `tests/test_eval_gate.py`, `tests/test_model_activation_gate.py`, `tests/test_predictor.py` — 87 tests, mutation-verified 18/18.
 
 ## M4 — Marketplace
 

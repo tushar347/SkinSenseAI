@@ -110,7 +110,7 @@ entry, and a mock fallback flagged in the API response.
 - **Splits by person, never by image**, with duplicate and near-duplicate detection across splits.
 - **Reproducible training**: seeds, versioned configs, class weighting, phone-photo augmentation, early stopping, resumable checkpoints.
 - **Evaluation harness**: per-class precision/recall/F1, confusion matrix, calibration (ECE), per-skin-tone and per-lighting breakdowns, abstention rate, and a fixed golden set.
-- **Release gate**: a model cannot be activated unless it passes `config/eval_gates.yaml`. **Those thresholds are placeholders for the owner to set** — this repository does not choose them.
+- **Release gate** (`ai/evaluation/gate.py`): a model cannot be activated unless it passes `config/eval_gates.yaml`. Implemented and enforced at three points — `POST /models/{id}/activate`, `TorchSkinPredictor._load`, and `resolve_model_source` — so `/health` cannot report `model_loaded` for an artifact every scan would refuse. **Every threshold in the shipped file is `null` and `status` is `PLACEHOLDER_OWNER_MUST_SET`, so no model can be activated in this repository at all.** A `null` threshold is read as "not chosen", not "no minimum", and fails; an unrecognised threshold key fails; an unreadable or malformed gate file fails. Those thresholds are the owner's to set — this repository does not choose them.
 - **Model registry** with versions, model cards, shadow mode, rollback, drift monitoring and a retraining job definition.
 
 ## Fairness commitments

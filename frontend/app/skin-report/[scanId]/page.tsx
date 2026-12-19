@@ -3,6 +3,7 @@
 import { use } from "react";
 import { apiRequest } from "../../../lib/api";
 import { useT } from "../../../lib/i18n";
+import { resultLineKey, showsNoModelBadge } from "../../../lib/resultSource";
 import { useResource } from "../../../lib/useResource";
 import { WorkspaceNav } from "../../../components/WorkspaceNav";
 import {
@@ -30,6 +31,13 @@ type Scan = {
   model_version: string;
   model_name: string;
   mock: boolean;
+  /**
+   * Whether a model produced this scan's output. `mock: false` does not mean a
+   * real model answered — a quality-rejected or model-unavailable scan carries
+   * it too, because nothing mock was involved. The server derives this from the
+   * stored status so the two can never disagree.
+   */
+  result_source: "model" | "mock" | "none";
   predicted_class_label: string | null;
   probabilities: Record<string, number>;
   observations: string[];
@@ -100,6 +108,9 @@ export default function ReportPage({
                 {t(CONFIDENCE_KEY[scan.confidence_category])}
               </Badge>
               {scan.mock && <MockBadge />}
+              {showsNoModelBadge(scan.result_source) && (
+                <Badge tone="warn">{t("report.noModelRan")}</Badge>
+              )}
             </div>
 
             <p className="lede section">{scan.message}</p>
@@ -130,7 +141,14 @@ export default function ReportPage({
                 <h2>{scan.model_name}</h2>
                 <p className="muted">{scan.model_version}</p>
                 <p className="muted">
-                  {scan.mock ? t("report.mockResult") : t("report.realResult")}
+                  {/* `mock: false` is not the same as "a real model produced
+                   * this". A scan rejected by the quality gate, or one answered
+                   * while no model could serve, carries `mock: false` because
+                   * nothing mock was involved — no model ran at all. Reading the
+                   * flag alone made this card claim "Approved model result." for
+                   * a scan that never reached a predictor. The branch lives in
+                   * `lib/resultSource.ts` so `scripts/test-api.mjs` can test it. */}
+                  {t(resultLineKey(scan.result_source))}
                 </p>
                 <p className="faint">{scan.safety_notice}</p>
               </Card>

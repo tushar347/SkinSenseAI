@@ -431,6 +431,51 @@ await test("redirectToLogin navigates from anywhere else", async () => {
   assert.equal(globalThis.window.location.href, "/login");
 });
 
+/* --- which model-card line a scan may show --------------------------------- */
+
+/**
+ * `mock: false` does not mean a real model answered. A scan rejected by the
+ * quality gate, or one answered while no approved model could serve, carries it
+ * because nothing mock was involved — nothing ran at all. The report page used
+ * to branch on the flag and printed "Approved model result." for both, which in
+ * a production configuration is every scan, since `validate_runtime()` refuses
+ * to start with `DEV_MOCK_AI=true` outside development.
+ *
+ * These cases run against the branch itself rather than a rendered page, because
+ * this repository has no component test runner and a page's JSX cannot be
+ * exercised by anything it runs.
+ */
+const { resultLineKey, showsNoModelBadge } = await import("../lib/resultSource.ts");
+
+await test("a mock scan shows the mock line", () => {
+  assert.equal(resultLineKey("mock"), "report.mockResult");
+  assert.equal(showsNoModelBadge("mock"), false);
+});
+
+await test("a model scan shows the approved-model line", () => {
+  assert.equal(resultLineKey("model"), "report.realResult");
+  assert.equal(showsNoModelBadge("model"), false);
+});
+
+await test("a scan no model produced never shows the approved-model line", () => {
+  assert.equal(resultLineKey("none"), "report.noModelRan");
+  assert.equal(showsNoModelBadge("none"), true);
+});
+
+await test("an unrecognised source falls back to the honest line", () => {
+  // A new source added on the server must never be presented as an
+  // approved-model result by default — that is the failure this whole branch
+  // exists to prevent.
+  for (const value of ["", "MODEL", "modeled", "None", undefined, null, 0]) {
+    assert.equal(
+      resultLineKey(value),
+      "report.noModelRan",
+      `${String(value)} must not be presented as a real result`,
+    );
+    assert.equal(showsNoModelBadge(value), true);
+  }
+});
+
 /* --- report ----------------------------------------------------------------- */
 
 for (const { name, reason } of failures) {
