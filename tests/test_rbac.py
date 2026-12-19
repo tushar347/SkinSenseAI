@@ -75,6 +75,10 @@ AUTHENTICATED_ROUTES = {
     # processing a photo of the caller's skin.
     ("POST", "/api/v1/skin/type"): "classifies a photo the caller uploaded; stores nothing",
     ("POST", "/api/v1/skin/concerns"): "identifies concerns in a photo the caller uploaded; stores nothing",
+    # Reads only the bytes the caller uploaded; persists nothing and touches no
+    # other account. Gated on `SCAN_PROCESSING` consent for the same reason the
+    # other three photo routes are: it is processing a photo of the caller's skin.
+    ("POST", "/api/v1/skin/lighting"): "measures lighting in a photo the caller uploaded; stores nothing",
     # Own product cabinet.
     ("GET", "/api/v1/my-products"): "own owned products",
     ("POST", "/api/v1/my-products"): "own owned products",

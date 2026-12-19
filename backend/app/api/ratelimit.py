@@ -51,6 +51,12 @@ LIMITS: dict[str, tuple[int, int]] = {
     # also the only one of the three that can run a multi-label head, which is a
     # different cost from a single-label one.
     "skin_concerns_detect": (20, 300),
+    # The fourth photo capability, and it gets its own bucket for the reason the
+    # other three did: a user who has used their scan allowance must not be
+    # refused a lighting measurement for a reason that has nothing to do with it.
+    # It is also the only one of the four that runs no model at all — two
+    # statistics over the pixels — so it is the cheapest of them to serve.
+    "skin_lighting_estimate": (20, 300),
     # Every agent turn can run up to six database reads and, when a model is
     # enabled, one completion. Tighter than a scan, looser than an auth bucket:
     # a user asking real questions should not be throttled, and a script driving
