@@ -62,6 +62,9 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 | Skin result shows the not-a-medical-diagnosis notice | Done | Rendered by the `MedicalNotice` component from translated copy, not from the server's English-only `safety_notice`, so it cannot be missing and cannot be untranslated |
 | `/reviews` | Planned | An honest placeholder. Reviews are M4-7 and gated on a verified purchase, and there is no review table or endpoint yet |
 | Migrations match the models | Partial | `tests/test_migration_parity.py` (8 tests) compares a fresh `alembic upgrade head` against `Base.metadata` — tables, column names, types **including length**, nullability, primary keys, foreign keys including `ondelete`, and uniqueness. It cannot fail for a table built by `0001_initial` or `0003_marketplace_community`, because both call `Base.metadata.create_all` and so run the same code as the models. Three of the six revisions are written defensively because of that; rewriting them is TODO(M9). See `alembic/README` |
+| The API image can migrate its own database | Partial | `docker/backend.Dockerfile` copies `alembic.ini` and `alembic/` and its `CMD` runs `alembic upgrade head` before `uvicorn`. `manifests/` is deliberately not copied — only `ai/training/train.py` reads it. The image ships no torch, so a scan answers `MODEL_UNAVAILABLE` with `is_mock: false`; the intended shape is a separate `inference` image (TODO(M3)). **Docker was not available on the build machine, so neither `docker compose config` nor `docker build` was run** — the compose file was validated by parsing it with PyYAML and the image contents verified in a clean virtual environment holding exactly what the image installs |
+| Build context excludes checkpoints and datasets | Done | `.dockerignore` — without it `docker build .` sent 1.9 GB to the daemon (985 MB `training_data/`, 418 MB of smoke-run checkpoints, 358 MB `node_modules/`) and `COPY ai ./ai` would have baked those checkpoints into the image. Docker does not read `.gitignore`, and `ai/models/` is matched there by a `models/` pattern with no `.dockerignore` equivalent |
+| Container healthcheck detects a dead database | Done | The probe reads the `/api/v1/health/ready` **body**, because that endpoint answers `200` with `{"status": "degraded"}` when the database is unreachable. Verified against a live server: the new probe exits 0 with a migrated database and 1 with a dead one; a probe checking only `status == 200` exited **0** against the dead database |
 | Production deployment | Planned | See `docs/DEPLOYMENT.md` — **not production-ready** |
 
 **No feature in this table should be read as complete.** The measured audit lives in
@@ -338,7 +341,17 @@ The implementation boundary is tracked in [docs/IMPLEMENTATION_STATUS.md](docs/I
 
 ## Docker
 
-`docker compose up --build` starts PostgreSQL and the backend. Docker is optional; SQLite is the simplest local fallback.
+`docker compose up --build` starts PostgreSQL and the backend, runs
+`alembic upgrade head` before serving, and waits for Postgres to accept
+connections first — `depends_on` alone only waits for the container to exist,
+which would fail the migration on a cold start.
+
+Docker is optional; SQLite is the simplest local fallback. Note that the image
+ships **no torch**, so scans answer `MODEL_UNAVAILABLE` unless `DEV_MOCK_AI=true`
+is set — and every mock result carries `is_mock=true` so the UI cannot present
+it as real. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the current
+limitations, including that this image has not been built on the machine it was
+written on.
 
 ## Future proprietary SkinSense data
 
