@@ -74,6 +74,7 @@ AUTHENTICATED_ROUTES = {
     # protect. It is gated on `SCAN_PROCESSING` consent instead, because it is
     # processing a photo of the caller's skin.
     ("POST", "/api/v1/skin/type"): "classifies a photo the caller uploaded; stores nothing",
+    ("POST", "/api/v1/skin/concerns"): "identifies concerns in a photo the caller uploaded; stores nothing",
     # Own product cabinet.
     ("GET", "/api/v1/my-products"): "own owned products",
     ("POST", "/api/v1/my-products"): "own owned products",

@@ -45,6 +45,12 @@ LIMITS: dict[str, tuple[int, int]] = {
     # mean a user who has used their scan allowance is refused a skin-type
     # question for a reason that has nothing to do with it (and vice versa).
     "skin_type_classify": (20, 300),
+    # The third photo capability, and it gets its own bucket for the same reason
+    # the other two did: a user who has used their scan allowance should not be
+    # refused a concern check for a reason that has nothing to do with it. It is
+    # also the only one of the three that can run a multi-label head, which is a
+    # different cost from a single-label one.
+    "skin_concerns_detect": (20, 300),
     # Every agent turn can run up to six database reads and, when a model is
     # enabled, one completion. Tighter than a scan, looser than an auth bucket:
     # a user asking real questions should not be throttled, and a script driving
