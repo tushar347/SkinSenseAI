@@ -61,21 +61,24 @@ const WORKSPACE_LINKS: NavLink[] = [
 export function WorkspaceNav() {
   const t = useT();
   const [me, setMe] = useState<Me | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState(false);
   const [wide, setWide] = useState(false);
 
+  // `[]` and not `[t]`: `t` changes identity whenever the language changes, and
+  // depending on it would re-fetch `/auth/me` on every language switch. The
+  // fallback string is resolved at render time instead, where it belongs.
   useEffect(() => {
     apiRequest<Me>("/api/v1/auth/me")
       .then(setMe)
-      .catch((reason) => {
+      .catch((reason: unknown) => {
         if (reason instanceof ApiError && reason.status === 401) {
           redirectToLogin();
           return;
         }
-        setError(reason instanceof Error ? reason.message : t("common.signInRequired"));
+        setError(reason);
       });
-  }, [t]);
+  }, []);
 
   // Above 980px the stylesheet hides the <summary>, so a collapsed <details>
   // would hide the links with no way to reopen them. Tracking the breakpoint
@@ -126,7 +129,9 @@ export function WorkspaceNav() {
           </span>
         </>
       ) : (
-        <span role="status">{error || t("common.loading")}</span>
+        <span role="status">
+          {error instanceof Error ? error.message : t("common.loading")}
+        </span>
       )}
     </nav>
   );

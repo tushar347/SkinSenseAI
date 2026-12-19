@@ -1,7 +1,8 @@
 "use client";
 
-import { FormEvent, ReactNode, useState } from "react";
-import { apiRequest, Tokens } from "../lib/api";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { apiRequest, type Tokens } from "../lib/api";
+import { useT } from "../lib/i18n";
 
 type LoginResult = Partial<Tokens> & {
   two_factor_required: boolean;
@@ -51,8 +52,13 @@ type Props = {
  * and the second-factor step live here once. Duplicating them per portal would
  * mean three places to fix the next time the flow changes, and the second-factor
  * step is exactly the kind of code that must not drift.
+ *
+ * `heading` and `lede` are passed in rather than looked up, because the three
+ * portals differ only in those two strings and in the footnote; everything about
+ * the flow itself is shared and is translated here.
  */
 export function LoginForm({ heading, lede, children }: Props) {
+  const t = useT();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // Set only when the server answers "a second factor is owed". The challenge
@@ -79,7 +85,7 @@ export function LoginForm({ heading, lede, children }: Props) {
       }
       window.location.href = await destination();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to sign in");
+      setError(reason instanceof Error ? reason.message : t("errors.generic"));
     } finally {
       setBusy(false);
     }
@@ -100,9 +106,7 @@ export function LoginForm({ heading, lede, children }: Props) {
       });
       window.location.href = await destination();
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "That code was not accepted",
-      );
+      setError(reason instanceof Error ? reason.message : t("errors.generic"));
     } finally {
       setBusy(false);
     }
@@ -113,49 +117,52 @@ export function LoginForm({ heading, lede, children }: Props) {
       {!challenge ? (
         <>
           <h1>{heading}</h1>
-          <p>{lede}</p>
+          <p className="lede">{lede}</p>
           <form onSubmit={submit}>
-            <label htmlFor="email">Email</label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              required
-            />
-            <label htmlFor="password">Password</label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-            />
+            <div className="field">
+              <label htmlFor="email">{t("auth.email")}</label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="password">{t("auth.password")}</label>
+              <input
+                id="password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+              />
+            </div>
             <button className="primary" type="submit" disabled={busy}>
-              {busy ? "Signing in..." : "Sign in"}
+              {busy ? t("auth.signingIn") : t("auth.signInButton")}
             </button>
           </form>
           {children}
         </>
       ) : (
         <>
-          <h1>One more step</h1>
-          <p>
-            Enter the 6-digit code from your authenticator app. If you lost it,
-            one of your recovery codes works here instead.
-          </p>
+          <h1>{t("auth.twoFactorTitle")}</h1>
+          <p className="lede">{t("auth.twoFactorLede")}</p>
           <form onSubmit={submitCode}>
-            <label htmlFor="code">Authentication code</label>
-            <input
-              id="code"
-              name="code"
-              inputMode="text"
-              autoComplete="one-time-code"
-              autoFocus
-              required
-            />
+            <div className="field">
+              <label htmlFor="code">{t("auth.code")}</label>
+              <input
+                id="code"
+                name="code"
+                inputMode="text"
+                autoComplete="one-time-code"
+                autoFocus
+                required
+              />
+            </div>
             <button className="primary" type="submit" disabled={busy}>
-              {busy ? "Checking..." : "Verify"}
+              {busy ? t("auth.verifying") : t("auth.verifyButton")}
             </button>
             <button
               className="secondary"
@@ -163,13 +170,13 @@ export function LoginForm({ heading, lede, children }: Props) {
               onClick={() => setChallenge(null)}
               disabled={busy}
             >
-              Use a different account
+              {t("auth.backToSignIn")}
             </button>
           </form>
         </>
       )}
       {error && (
-        <p role="alert" className="notice">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

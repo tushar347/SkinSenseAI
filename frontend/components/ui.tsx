@@ -16,6 +16,7 @@
 
 import type { ReactNode } from "react";
 import { ApiError, redirectToLogin } from "../lib/api";
+import { useT } from "../lib/i18n";
 
 /* --- Skeletons -------------------------------------------------------------- */
 
@@ -84,25 +85,27 @@ export function EmptyState({
 export function ErrorState({
   error,
   onRetry,
-  title = "Something went wrong",
+  title,
 }: {
   error: unknown;
   onRetry?: () => void;
+  /** Defaults to the translated `common.errorTitle`; pages override it. */
   title?: string;
 }) {
+  const t = useT();
   if (error instanceof ApiError && error.status === 401) {
     redirectToLogin();
     return null;
   }
   const message =
-    error instanceof Error ? error.message : "This did not load. Please try again.";
+    error instanceof Error ? error.message : t("common.errorBody");
   return (
     <div className="error-state" role="alert">
-      <h2>{title}</h2>
+      <h2>{title ?? t("common.errorTitle")}</h2>
       <p>{message}</p>
       {onRetry && (
         <button type="button" className="secondary btn-small" onClick={onRetry}>
-          Try again
+          {t("common.tryAgain")}
         </button>
       )}
     </div>
@@ -120,13 +123,13 @@ export function ErrorState({
  * because the page that shows a result calls this.
  */
 export function MedicalNotice({ children }: { children?: ReactNode }) {
+  const t = useT();
   return (
     <p className="notice notice-medical">
       <span aria-hidden="true">&#9888;&#65039;</span>
       <span>
-        <strong>Not a medical diagnosis.</strong>
-        {children ??
-          " This is an automated screening result for awareness only. It can be wrong or uncertain, and it does not replace an evaluation by a qualified professional."}
+        <strong>{t("medical.title")}</strong>{" "}
+        {children ?? t("medical.body")}
       </span>
     </p>
   );
@@ -147,7 +150,8 @@ export function Badge({
 
 /** The badge that marks a value produced by a mock adapter. */
 export function MockBadge() {
-  return <Badge tone="mock">Sample data</Badge>;
+  const t = useT();
+  return <Badge tone="mock">{t("common.sampleData")}</Badge>;
 }
 
 export function Card({

@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
+import { apiRequest } from "../../lib/api";
+import { useT } from "../../lib/i18n";
+import { useResource } from "../../lib/useResource";
 import { WorkspaceNav } from "../../components/WorkspaceNav";
+import { Card, ErrorState, Loading } from "../../components/ui";
 
 type User = { email: string; roles: string[] };
 type Scan = {
@@ -13,81 +15,81 @@ type Scan = {
 };
 
 export default function DashboardPage() {
-  const [user, setUser] = useState<User>();
-  const [scans, setScans] = useState<Scan[]>([]);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    Promise.all([
+  const t = useT();
+  const { data, error, loading, refresh } = useResource(async () => {
+    const [profile, history] = await Promise.all([
       apiRequest<User>("/api/v1/auth/me"),
       apiRequest<Scan[]>("/api/v1/skin/scans"),
-    ])
-      .then(([profile, history]) => {
-        setUser(profile);
-        setScans(history);
-      })
-      .catch((reason) => {
-        if (reason instanceof ApiError && reason.status === 401) {
-          redirectToLogin();
-          return;
-        }
-        setError(
-          reason instanceof Error ? reason.message : "Unable to load dashboard",
-        );
-      });
+    ]);
+    return { profile, history };
   }, []);
+
   return (
     <main className="shell">
       <WorkspaceNav />
       <section className="hero">
-        <p className="eyebrow">Private workspace</p>
-        <h1>{user ? `Hello, ${user.email}` : "Loading your workspace"}</h1>
-        <p className="lede">
-          Your screening history is for awareness and reflection, not a medical
-          diagnosis.
-        </p>
+        <p className="eyebrow">{t("dashboard.eyebrow")}</p>
+        <h1>
+          {data?.profile
+            ? t("dashboard.greeting", { email: data.profile.email })
+            : t("dashboard.loadingWorkspace")}
+        </h1>
+        <p className="lede">{t("dashboard.lede")}</p>
         <div className="actions">
           <a className="primary" href="/skin-check">
-            Start a skin check
+            {t("home.startCheck")}
           </a>
           <a className="secondary" href="/routine">
-            View routine
+            {t("dashboard.viewRoutine")}
           </a>
         </div>
       </section>
-      <section className="feature-grid">
-        <article>
-          <span>RECENT SCANS</span>
-          <h2>{scans.length}</h2>
-          <p>{scans[0]?.message ?? "No scans saved yet."}</p>
-        </article>
-        <article>
-          <span>PROFILE</span>
-          <h2>Skin profile</h2>
-          <p>
-            <a href="/profile">Complete your self-reported profile</a>
-          </p>
-        </article>
-        <article>
-          <span>SECURITY</span>
-          <h2>Signed-in devices</h2>
-          <p>
-            <a href="/sessions">Review and sign out devices</a>
-          </p>
-          <p>
-            <a href="/security">Two-factor authentication</a>
-          </p>
-          <p>
-            <a href="/verification">Verify your email and phone</a>
-          </p>
-        </article>
-        <article>
-          <span>STATUS</span>
-          <h2>Local first</h2>
-          <p>
-            {error || "Your account data is loaded from the local backend."}
-          </p>
-        </article>
-      </section>
+
+      {loading && <Loading label={t("dashboard.loadingWorkspace")} cards={3} />}
+      {error !== null && <ErrorState error={error} onRetry={refresh} />}
+      {data && (
+        <section className="grid grid-3">
+          <Card tone="blush">
+            <span className="eyebrow">{t("dashboard.recentScans")}</span>
+            <h2>{data.history.length}</h2>
+            <p className="muted">
+              {data.history[0]?.message ?? t("dashboard.noScans")}
+            </p>
+            <p>
+              <a href="/history">{t("nav.history")}</a>
+            </p>
+          </Card>
+
+          <Card tone="lavender">
+            <span className="eyebrow">{t("dashboard.profileCard")}</span>
+            <p>
+              <a href="/profile">{t("dashboard.profileLink")}</a>
+            </p>
+            <p>
+              <a href="/products">{t("dashboard.shopLink")}</a>
+            </p>
+            <p>
+              <a href="/orders">{t("dashboard.ordersLink")}</a>
+            </p>
+            <p>
+              <a href="/wishlist">{t("dashboard.wishlistLink")}</a>
+            </p>
+          </Card>
+
+          <Card>
+            <span className="eyebrow">{t("dashboard.securityCard")}</span>
+            <p>
+              <a href="/sessions">{t("dashboard.sessionsLink")}</a>
+            </p>
+            <p>
+              <a href="/security">{t("dashboard.twoFactorLink")}</a>
+            </p>
+            <p>
+              <a href="/verification">{t("dashboard.verificationLink")}</a>
+            </p>
+          </Card>
+        </section>
+      )}
     </main>
   );
 }

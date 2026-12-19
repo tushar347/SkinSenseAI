@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { I18nProvider } from "../lib/i18n";
+import { SkipLink } from "../components/SkipLink";
 import "./styles.css";
 
 export const metadata: Metadata = {
@@ -19,12 +20,12 @@ export default function RootLayout({
     // React has finished hydrating.
     <html lang="en" suppressHydrationWarning>
       <body>
-        <a className="skip-link" href="#main">
-          Skip to content
-        </a>
-        <div id="main" tabIndex={-1}>
-          <I18nProvider>{children}</I18nProvider>
-        </div>
+        <I18nProvider>
+          <SkipLink />
+          <div id="main" tabIndex={-1}>
+            {children}
+          </div>
+        </I18nProvider>
       </body>
     </html>
   );
