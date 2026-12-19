@@ -1,20 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiRequest } from "../../lib/api";
+import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
 
 export default function NotificationsPage() {
   const [items, setItems] = useState<{ title: string; body: string }[]>([]);
   useEffect(() => {
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (raw)
-      apiRequest<typeof items>(
-        "/api/v1/notifications",
-        {},
-        JSON.parse(raw).access_token,
-      )
-        .then(setItems)
-        .catch(() => undefined);
+    apiRequest<typeof items>("/api/v1/notifications")
+      .then(setItems)
+      .catch((reason) => {
+        if (reason instanceof ApiError && reason.status === 401) {
+          redirectToLogin();
+        }
+      });
   }, []);
   return (
     <main className="shell">

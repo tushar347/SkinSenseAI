@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiRequest } from "../../lib/api";
+import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
+import { WorkspaceNav } from "../../components/WorkspaceNav";
 
 type User = { email: string; roles: string[] };
 type Scan = {
@@ -16,32 +17,27 @@ export default function DashboardPage() {
   const [scans, setScans] = useState<Scan[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
-    const stored = localStorage.getItem("skinsense_tokens");
-    if (!stored) {
-      window.location.href = "/login";
-      return;
-    }
-    const token = JSON.parse(stored).access_token;
     Promise.all([
-      apiRequest<User>("/api/v1/auth/me", {}, token),
-      apiRequest<Scan[]>("/api/v1/skin/scans", {}, token),
+      apiRequest<User>("/api/v1/auth/me"),
+      apiRequest<Scan[]>("/api/v1/skin/scans"),
     ])
       .then(([profile, history]) => {
         setUser(profile);
         setScans(history);
       })
-      .catch((reason) =>
+      .catch((reason) => {
+        if (reason instanceof ApiError && reason.status === 401) {
+          redirectToLogin();
+          return;
+        }
         setError(
           reason instanceof Error ? reason.message : "Unable to load dashboard",
-        ),
-      );
+        );
+      });
   }, []);
   return (
     <main className="shell">
-      <nav className="nav">
-        <strong>SkinSense</strong>
-        <a href="/skin-check">New check</a>
-      </nav>
+      <WorkspaceNav />
       <section className="hero">
         <p className="eyebrow">Private workspace</p>
         <h1>{user ? `Hello, ${user.email}` : "Loading your workspace"}</h1>
@@ -69,6 +65,19 @@ export default function DashboardPage() {
           <h2>Skin profile</h2>
           <p>
             <a href="/profile">Complete your self-reported profile</a>
+          </p>
+        </article>
+        <article>
+          <span>SECURITY</span>
+          <h2>Signed-in devices</h2>
+          <p>
+            <a href="/sessions">Review and sign out devices</a>
+          </p>
+          <p>
+            <a href="/security">Two-factor authentication</a>
+          </p>
+          <p>
+            <a href="/verification">Verify your email and phone</a>
           </p>
         </article>
         <article>

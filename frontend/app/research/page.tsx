@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiRequest } from "../../lib/api";
+import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
 
 type Dataset = {
   id: string;
@@ -28,27 +28,25 @@ export default function ResearchPage() {
   const [models, setModels] = useState<Model[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (!raw) {
-      window.location.href = "/login";
-      return;
-    }
-    const token = JSON.parse(raw).access_token;
     Promise.all([
-      apiRequest<Dataset[]>("/api/v1/research/datasets", {}, token),
-      apiRequest<Model[]>("/api/v1/research/models", {}, token),
+      apiRequest<Dataset[]>("/api/v1/research/datasets"),
+      apiRequest<Model[]>("/api/v1/research/models"),
     ])
       .then(([datasetResult, modelResult]) => {
         setDatasets(datasetResult);
         setModels(modelResult);
       })
-      .catch((reason) =>
+      .catch((reason) => {
+        if (reason instanceof ApiError && reason.status === 401) {
+          redirectToLogin();
+          return;
+        }
         setError(
           reason instanceof Error
             ? reason.message
             : "Research access is unavailable",
-        ),
-      );
+        );
+      });
   }, []);
   return (
     <main className="shell">

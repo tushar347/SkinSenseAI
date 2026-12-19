@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from backend.app.api.deps import CurrentUser, DbSession
-from backend.app.auth import roles_for
+from backend.app.api.rbac import SellerUser
 from backend.app.db.models import Product, Seller, SellerProduct
 
 
@@ -19,14 +19,8 @@ class ListingRequest(BaseModel):
     stock: int = Field(default=0, ge=0)
 
 
-def require_seller(user):
-    if not roles_for(user).intersection({"SELLER", "ADMIN", "OWNER"}):
-        raise HTTPException(status_code=403, detail="Seller permission required")
-
-
 @router.get("/profile")
-def seller_profile(user: CurrentUser, db: DbSession):
-    require_seller(user)
+def seller_profile(user: SellerUser, db: DbSession):
     seller = db.scalar(select(Seller).where(Seller.user_id == user.id))
     return seller or {"status": "NOT_APPLIED"}
 
@@ -44,8 +38,7 @@ def apply(payload: SellerApplication, user: CurrentUser, db: DbSession):
 
 
 @router.get("/products")
-def seller_products(user: CurrentUser, db: DbSession):
-    require_seller(user)
+def seller_products(user: SellerUser, db: DbSession):
     seller = db.scalar(select(Seller).where(Seller.user_id == user.id))
     if not seller:
         return []
@@ -53,8 +46,7 @@ def seller_products(user: CurrentUser, db: DbSession):
 
 
 @router.post("/products", status_code=201)
-def add_listing(payload: ListingRequest, user: CurrentUser, db: DbSession):
-    require_seller(user)
+def add_listing(payload: ListingRequest, user: SellerUser, db: DbSession):
     seller = db.scalar(select(Seller).where(Seller.user_id == user.id))
     if seller is None or seller.status != "APPROVED":
         raise HTTPException(status_code=403, detail="Seller approval is required before listing products")

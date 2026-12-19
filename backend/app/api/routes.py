@@ -1,19 +1,36 @@
+import json
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
 from jose import JWTError, jwt
 from sqlalchemy import select
 
 from ai.inference.quality import assess_image_quality
 from ai.inference.service import predict
+from backend.app.api.audit import record as record_audit
+from backend.app.api.cookies import clear_auth_cookies, read_access_token, read_refresh_token, set_auth_cookies
 from backend.app.api.deps import CurrentUser, DbSession
+from backend.app.api.ratelimit import check as rate_limit_check
+from backend.app.api.ratelimit import client_key
+from backend.app.api.rbac import AdminUser
+from backend.app.api.sessions import enforce_session_cap
+from backend.app.api.two_factor import (
+    create_challenge,
+    credential_for,
+    decode_challenge,
+    second_factor_required,
+    verify_second_factor,
+)
+from backend.app.api.uploads import safe_storage_key, sniff_image
 from backend.app.api.schemas import (
     ConsentResponse,
     ConsentUpdate,
     ImageQualityResponse,
     LoginRequest,
+    LoginResponse,
     ProfileResponse,
     ProfileUpdate,
     RefreshRequest,
@@ -21,6 +38,7 @@ from backend.app.api.schemas import (
     ScanResponse,
     SkinProfileResponse,
     SkinProfileUpdate,
+    TwoFactorLoginRequest,
     TokenResponse,
     UserResponse,
     IngredientResponse,
@@ -47,24 +65,76 @@ from backend.app.db.models import Brand, Consent, ImageQualityResult, Ingredient
 
 router = APIRouter(prefix="/api/v1")
 settings = get_settings()
+logger = logging.getLogger("skinsense.auth")
 SAFETY_NOTICE = "This is an automated screening result based on visible image characteristics and is not a medical diagnosis."
+# Confidence bands. Kept here so the route and any future caller agree.
+CONFIDENCE_HIGH = 0.90
+CONFIDENCE_MODERATE = 0.75
 
 
 def user_response(user: User) -> UserResponse:
     return UserResponse(id=user.id, email=user.email, roles=sorted(roles_for(user)), is_active=user.is_active)
 
 
-def issue_tokens(db, user: User) -> TokenResponse:
-    access_token = create_access_token(user.id)
-    refresh_token, refresh_hash = create_refresh_token(user.id)
-    session = UserSession(user_id=user.id, refresh_token_hash=refresh_hash, expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=14))
+def issue_tokens(db, user: User, response: Response, request: Request | None = None) -> TokenResponse:
+    """Create a session and set the auth cookies.
+
+    The tokens are still returned in the body for non-browser clients; the web
+    frontend ignores them and relies on the httpOnly cookies instead.
+
+    Both tokens carry the session id they belong to, so revoking a session
+    invalidates its access tokens immediately instead of waiting for them to
+    expire. `request` is optional so existing callers that have no request in
+    scope still work; the device fields are then simply left empty.
+    """
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    # The id is generated here rather than by the column default, because both
+    # tokens must carry it and they are minted before the row is flushed.
+    session = UserSession(
+        id=str(uuid4()),
+        user_id=user.id,
+        # Placeholder so the unique constraint holds until the real hash is set
+        # below; the row is not visible to any other transaction until commit.
+        refresh_token_hash=f"pending-{uuid4()}",
+        expires_at=now + timedelta(days=14),
+        user_agent=_user_agent(request),
+        ip_address=_client_ip(request),
+        last_used_at=now,
+    )
     db.add(session)
+    db.flush()
+    access_token = create_access_token(user.id, session.id)
+    refresh_token, refresh_hash = create_refresh_token(user.id, session.id)
+    session.refresh_token_hash = refresh_hash
     db.commit()
+    enforce_session_cap(db, user.id)
+    db.commit()
+    set_auth_cookies(response, access_token, refresh_token)
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
 
 
+def _user_agent(request: Request | None) -> str | None:
+    """Trim the user agent to a display length. It is metadata, not an identity."""
+    if request is None:
+        return None
+    raw = request.headers.get("user-agent")
+    return raw[:300] if raw else None
+
+
+def _client_ip(request: Request | None) -> str | None:
+    """Display-only. `X-Forwarded-For` is client-controlled, so it is never
+    used for an access decision — only to help a user recognise a session."""
+    if request is None:
+        return None
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()[:64]
+    return request.client.host[:64] if request.client else None
+
+
 @router.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, db: DbSession):
+def register(payload: RegisterRequest, request: Request, response: Response, db: DbSession):
+    rate_limit_check("auth_register", client_key(request))
     email = payload.email.lower()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=409, detail="An account with this email already exists")
@@ -75,26 +145,106 @@ def register(payload: RegisterRequest, db: DbSession):
     db.add(Profile(user_id=user.id))
     db.commit()
     db.refresh(user)
-    return issue_tokens(db, user)
+    return issue_tokens(db, user, response, request)
 
 
-@router.post("/auth/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: DbSession):
+@router.post("/auth/login", response_model=LoginResponse)
+def login(payload: LoginRequest, request: Request, response: Response, db: DbSession):
+    """Exchange a password for tokens — or, when a second factor is owed, for a challenge.
+
+    The password is verified first and the account lookup is unchanged, so the
+    timing equalisation below still holds: an unknown email and a wrong password
+    cost the same and return the same 401.
+
+    When the account has a **confirmed** second factor, no session is created and
+    no cookie is set. The caller gets a short-lived challenge instead, which only
+    `/auth/login/2fa` can turn into tokens. That is the whole point of this
+    module: a stolen password must not be enough.
+
+    A **successful** sign-in is audited. A failed one deliberately is not, and
+    the reason is timing: writing a row costs a database round trip, so auditing
+    only the failures of accounts that exist would make that path measurably
+    slower than the unknown-email path — reintroducing exactly the difference the
+    dummy-hash equalisation below exists to remove. A log line costs nothing
+    comparable and carries the same information, so failures go to the log and
+    successes go to the audit table.
+    """
+    rate_limit_check("auth_login", client_key(request))
     user = db.scalar(select(User).where(User.email == payload.email.lower()))
-    if user is None or not verify_password(payload.password, user.password_hash) or not user.is_active:
+    # Verify against a dummy hash when the account is unknown so that response
+    # time does not reveal whether an email is registered.
+    if user is None:
+        verify_password(payload.password, DUMMY_PASSWORD_HASH)
+        logger.info("login failed: no such account")
         raise HTTPException(status_code=401, detail="Invalid email or password")
-    return issue_tokens(db, user)
+    if not verify_password(payload.password, user.password_hash) or not user.is_active:
+        logger.info(
+            "login failed for %s: %s",
+            user.id,
+            "account inactive" if not user.is_active else "wrong password",
+        )
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    if second_factor_required(db, user.id):
+        return LoginResponse(two_factor_required=True, challenge_token=create_challenge(user.id))
+    tokens = issue_tokens(db, user, response, request)
+    record_audit(
+        db,
+        action="LOGIN_SUCCEEDED",
+        actor_user_id=user.id,
+        entity_type="user",
+        entity_id=user.id,
+        details={"method": "password"},
+    )
+    db.commit()
+    return LoginResponse(access_token=tokens.access_token, refresh_token=tokens.refresh_token)
+
+
+@router.post("/auth/login/2fa", response_model=LoginResponse)
+def login_two_factor(payload: TwoFactorLoginRequest, request: Request, response: Response, db: DbSession):
+    """Finish a sign-in by presenting the second factor.
+
+    Rate-limited on its own bucket: the challenge token proves only that the
+    password step succeeded, and without a separate limit a 6-digit code could
+    be brute-forced inside the challenge's five-minute lifetime.
+    """
+    rate_limit_check("auth_2fa_login", client_key(request))
+    user_id = decode_challenge(payload.challenge_token)
+    user = db.scalar(select(User).where(User.id == user_id, User.is_active.is_(True)))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    credential = credential_for(db, user.id)
+    if credential is None or not credential.enabled:
+        # The factor was removed between the two steps. Refuse rather than
+        # quietly downgrading to a password-only sign-in.
+        raise HTTPException(status_code=401, detail="Two-factor authentication is not enabled for this account")
+
+    method = verify_second_factor(db, credential, payload.code)
+    record_audit(
+        db,
+        action="TWO_FACTOR_LOGIN",
+        actor_user_id=user.id,
+        entity_type="user",
+        entity_id=user.id,
+        details={"method": method},
+    )
+    db.commit()
+    tokens = issue_tokens(db, user, response, request)
+    return LoginResponse(access_token=tokens.access_token, refresh_token=tokens.refresh_token)
 
 
 @router.post("/auth/refresh", response_model=TokenResponse)
-def refresh(payload: RefreshRequest, db: DbSession):
+def refresh(request: Request, response: Response, db: DbSession, payload: RefreshRequest | None = None):
+    rate_limit_check("auth_refresh", client_key(request))
+    refresh_token = read_refresh_token(request, payload.refresh_token if payload else None)
+    if not refresh_token:
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
     try:
-        decoded = jwt.decode(payload.refresh_token, settings.secret_key, algorithms=[ALGORITHM])
+        decoded = jwt.decode(refresh_token, settings.secret_key, algorithms=[ALGORITHM])
         if decoded.get("type") != "refresh" or not decoded.get("sub"):
             raise ValueError
     except (JWTError, ValueError):
         raise HTTPException(status_code=401, detail="Invalid refresh token")
-    session = db.scalar(select(UserSession).where(UserSession.refresh_token_hash == hash_refresh_token(payload.refresh_token), UserSession.revoked_at.is_(None)))
+    session = db.scalar(select(UserSession).where(UserSession.refresh_token_hash == hash_refresh_token(refresh_token), UserSession.revoked_at.is_(None)))
     if session is None or session.expires_at < datetime.now(timezone.utc).replace(tzinfo=None):
         raise HTTPException(status_code=401, detail="Refresh session is expired or revoked")
     session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -102,16 +252,58 @@ def refresh(payload: RefreshRequest, db: DbSession):
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="User is unavailable")
     db.commit()
-    return issue_tokens(db, user)
+    return issue_tokens(db, user, response, request)
 
 
 @router.post("/auth/logout")
-def logout(payload: RefreshRequest, db: DbSession):
-    session = db.scalar(select(UserSession).where(UserSession.refresh_token_hash == hash_refresh_token(payload.refresh_token), UserSession.revoked_at.is_(None)))
-    if session:
-        session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+def logout(request: Request, response: Response, db: DbSession, payload: RefreshRequest | None = None):
+    """Revoke the caller's session and clear the cookies.
+
+    Two ways in, because one of them is not enough on its own. A refresh token
+    (body or cookie) identifies the session by hash. A request authenticated by
+    an `Authorization` header alone carries no refresh token, so it is matched on
+    the `sid` claim of its access token instead — otherwise a bearer-only caller
+    would "log out" while its session stayed alive and its access token kept
+    working.
+    """
+    refresh_token = read_refresh_token(request, payload.refresh_token if payload else None)
+    revoked = False
+    if refresh_token:
+        session = db.scalar(select(UserSession).where(UserSession.refresh_token_hash == hash_refresh_token(refresh_token), UserSession.revoked_at.is_(None)))
+        if session:
+            session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            revoked = True
+    if not revoked:
+        session_id = _session_id_from_access_token(request)
+        if session_id:
+            session = db.scalar(select(UserSession).where(UserSession.id == session_id, UserSession.revoked_at.is_(None)))
+            if session:
+                session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                revoked = True
+    if revoked:
         db.commit()
-    return {"success": True}
+    # Always clear the cookies, even when the session was already gone, so the
+    # browser is not left holding a token the server no longer honours.
+    clear_auth_cookies(response)
+    return {"success": True, "session_revoked": revoked}
+
+
+def _session_id_from_access_token(request: Request) -> str | None:
+    """Read `sid` off the caller's access token, if it carries a valid one.
+
+    This route is unauthenticated by design, so the token is decoded but never
+    trusted for identity — it is only used to find a session row to revoke. A
+    forged `sid` can at worst revoke a session whose id the attacker already
+    knows, which is no more than the revocation endpoint already allows.
+    """
+    token = read_access_token(request)
+    if not token:
+        return None
+    try:
+        decoded = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
+    except (JWTError, ValueError):
+        return None
+    return decoded.get("sid") if decoded.get("type") == "access" else None
 
 
 @router.get("/auth/me", response_model=UserResponse)
@@ -185,16 +377,64 @@ def list_consents(user: CurrentUser, db: DbSession):
 
 @router.put("/consents/{consent_type}", response_model=ConsentResponse)
 def update_consent(consent_type: str, payload: ConsentUpdate, user: CurrentUser, db: DbSession):
+    """Grant or withdraw one purpose-specific consent.
+
+    Audited because a consent change is the record of what the user agreed to:
+    the privacy commitment says consent is explicit and per purpose, and an
+    audit row is what makes "when did they agree, and to what" answerable.
+    """
     if consent_type not in CONSENT_TYPES:
         raise HTTPException(status_code=404, detail="Unknown consent type")
     consent = db.scalar(select(Consent).where(Consent.user_id == user.id, Consent.consent_type == consent_type))
+    previous = consent.granted if consent is not None else False
     if consent is None:
         consent = Consent(user_id=user.id, consent_type=consent_type)
     consent.granted = payload.granted
     db.add(consent)
+    # The id is a column default, so it does not exist until the row is flushed.
+    # Without this the audit row below would record a NULL entity_id and point at
+    # nothing, which is worse than having no row at all: it looks like a record.
+    db.flush()
+    record_audit(
+        db,
+        action="CONSENT_CHANGED",
+        actor_user_id=user.id,
+        entity_type="consent",
+        entity_id=consent.id,
+        details={"consent_type": consent_type, "granted": payload.granted, "previous": previous},
+    )
     db.commit()
     db.refresh(consent)
     return consent
+
+
+CLASS_LABELS = json.loads(Path("config/class_map.json").read_text(encoding="utf-8"))
+# Hashed once at import so an unknown-email login costs the same as a known one.
+DUMMY_PASSWORD_HASH = hash_password("timing-equalisation-placeholder")
+
+
+def consent_granted(db, user_id: str, consent_type: str) -> bool:
+    """True only when the user has an explicit granted row for this purpose."""
+    return db.scalar(
+        select(Consent).where(
+            Consent.user_id == user_id,
+            Consent.consent_type == consent_type,
+            Consent.granted.is_(True),
+        )
+    ) is not None
+
+
+def history_consent_granted(db, user_id: str) -> bool:
+    return consent_granted(db, user_id, "IMAGE_HISTORY_STORAGE")
+
+
+def confidence_category(top_score: float) -> str:
+    """Single source of truth for the reported confidence band."""
+    if top_score >= CONFIDENCE_HIGH:
+        return "HIGH"
+    if top_score >= CONFIDENCE_MODERATE:
+        return "MODERATE"
+    return "LOW"
 
 
 def scan_response(scan: SkinScan) -> ScanResponse:
@@ -202,21 +442,37 @@ def scan_response(scan: SkinScan) -> ScanResponse:
     prediction = scan.prediction
     scores = prediction.scores if prediction else {}
     top_score = max(scores.values(), default=0.0)
-    confidence = "HIGH" if top_score >= 0.90 else "MODERATE" if top_score >= 0.75 else "LOW"
-    predicted_class = max(scores, key=scores.get) if scores else None
-    return ScanResponse(scan_id=scan.id, status=scan.status, quality=quality, message=scan.message, model_version=scan.model_version, model_name="SkinDisNet classifier", predicted_class=predicted_class, mock=scan.is_mock, observations=prediction.observations if prediction else [], probabilities=scores, safety_notice=scan.safety_notice, created_at=scan.created_at, confidence_category=confidence)
+    top_code = max(scores, key=scores.get) if scores else None
+    return ScanResponse(
+        scan_id=scan.id,
+        status=scan.status,
+        quality=quality,
+        message=scan.message,
+        model_version=scan.model_version,
+        model_name="SkinDisNet classifier",
+        predicted_class=top_code,
+        predicted_class_label=CLASS_LABELS.get(top_code) if top_code else None,
+        mock=scan.is_mock,
+        observations=prediction.observations if prediction else [],
+        probabilities=scores,
+        safety_notice=scan.safety_notice,
+        created_at=scan.created_at,
+        confidence_category=confidence_category(top_score),
+    )
 
 
 @router.post("/skin/scan", response_model=ScanResponse)
 async def scan_skin(image: UploadFile = File(...), user: CurrentUser = None, db: DbSession = None):
+    rate_limit_check("skin_scan", client_key(user_id=user.id))
     consent = db.scalar(select(Consent).where(Consent.user_id == user.id, Consent.consent_type == "SCAN_PROCESSING", Consent.granted.is_(True)))
     if consent is None:
         raise HTTPException(status_code=403, detail="SCAN_PROCESSING consent is required")
-    if image.content_type not in {"image/jpeg", "image/png", "image/webp"}:
-        raise HTTPException(status_code=400, detail="Upload a JPEG, PNG, or WebP image")
     image_bytes = await image.read(settings.max_upload_bytes + 1)
     if len(image_bytes) > settings.max_upload_bytes:
         raise HTTPException(status_code=413, detail="The uploaded image exceeds the configured size limit")
+    sniffed = sniff_image(image_bytes)
+    if sniffed is None:
+        raise HTTPException(status_code=400, detail="Upload a JPEG, PNG, or WebP image")
     try:
         quality = assess_image_quality(image_bytes)
     except ValueError as exc:
@@ -229,11 +485,11 @@ async def scan_skin(image: UploadFile = File(...), user: CurrentUser = None, db:
     db.flush()
     db.add(ImageQualityResult(scan_id=scan.id, accepted=quality.accepted, issues=quality.issues, width=quality.width, height=quality.height, brightness=quality.brightness, blur_score=quality.blur_score))
     db.add(SkinPrediction(scan_id=scan.id, status=status_value, observations=prediction.observations if prediction else [], scores=prediction.scores if prediction else {}))
-    if settings.store_scan_images and quality.accepted:
+    if settings.store_scan_images and quality.accepted and history_consent_granted(db, user.id):
         settings.local_storage_path.mkdir(parents=True, exist_ok=True)
-        storage_key = f"{uuid4()}{Path(image.filename or '').suffix.lower()}"
+        storage_key = f"{uuid4()}{safe_storage_key(image_bytes, image.filename)}"
         (settings.local_storage_path / storage_key).write_bytes(image_bytes)
-        db.add(ScanImage(scan_id=scan.id, storage_key=storage_key, content_type=image.content_type))
+        db.add(ScanImage(scan_id=scan.id, storage_key=storage_key, content_type=sniffed.content_type))
     db.commit()
     db.refresh(scan)
     return scan_response(scan)
@@ -254,13 +510,29 @@ def get_scan(scan_id: str, user: CurrentUser, db: DbSession):
 
 @router.delete("/skin/scans/{scan_id}")
 def delete_scan(scan_id: str, user: CurrentUser, db: DbSession):
+    """Delete one scan, its stored image, and record that it happened.
+
+    The audit row is written **before** the delete and names only the scan id and
+    whether an image was unlinked. It must not carry the prediction or the image
+    key: the row outlives the scan, so anything copied into it would undo the
+    deletion the user just asked for.
+    """
     scan = db.scalar(select(SkinScan).where(SkinScan.id == scan_id, SkinScan.user_id == user.id))
     if scan is None:
         raise HTTPException(status_code=404, detail="Scan not found")
+    had_image = scan.image is not None
     if scan.image:
         stored_path = settings.local_storage_path / scan.image.storage_key
         if stored_path.is_file():
             stored_path.unlink()
+    record_audit(
+        db,
+        action="SCAN_DELETED",
+        actor_user_id=user.id,
+        entity_type="skin_scan",
+        entity_id=scan.id,
+        details={"image_unlinked": had_image},
+    )
     db.delete(scan)
     db.commit()
     return {"success": True}
@@ -286,9 +558,7 @@ def get_product(product_id: str, db: DbSession):
 
 
 @router.post("/products", response_model=ProductResponse, status_code=201)
-def create_product(payload: ProductCreate, user: CurrentUser, db: DbSession):
-    if not roles_for(user).intersection({"ADMIN", "OWNER"}):
-        raise HTTPException(status_code=403, detail="Admin permission required")
+def create_product(payload: ProductCreate, user: AdminUser, db: DbSession):
     brand = db.scalar(select(Brand).where(Brand.name == payload.brand)) if payload.brand else None
     if payload.brand and brand is None:
         brand = Brand(name=payload.brand)

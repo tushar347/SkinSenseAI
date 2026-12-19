@@ -1,29 +1,34 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { API_URL } from "../../lib/api";
+import { ApiError, apiUpload, redirectToLogin } from "../../lib/api";
+
+type InspectResult = { ocr_status?: string; text?: string };
 
 export default function ScannerPage() {
   const [result, setResult] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const raw = localStorage.getItem("skinsense_tokens");
-    if (!raw) {
-      window.location.href = "/login";
-      return;
-    }
     const form = new FormData(event.currentTarget);
-    const response = await fetch(`${API_URL}/api/v1/scanner/inspect`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${JSON.parse(raw).access_token}` },
-      body: form,
-    });
-    const body = await response.json();
-    setResult(
-      body.ocr_status === "OCR_UNAVAILABLE"
-        ? "Local OCR is unavailable. You can still add a product manually."
-        : body.text || "No text was found.",
-    );
+    try {
+      const body = await apiUpload<InspectResult>(
+        "/api/v1/scanner/inspect",
+        form,
+      );
+      setResult(
+        body.ocr_status === "OCR_UNAVAILABLE"
+          ? "Local OCR is unavailable. You can still add a product manually."
+          : body.text || "No text was found.",
+      );
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 401) {
+        redirectToLogin();
+        return;
+      }
+      setResult(
+        reason instanceof Error ? reason.message : "The label could not be read.",
+      );
+    }
   }
   return (
     <main className="check shell">
