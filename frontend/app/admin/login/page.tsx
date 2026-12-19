@@ -1,20 +1,30 @@
+"use client";
+
 import { LoginForm } from "../../../components/LoginForm";
+import { useT, LanguageToggle } from "../../../lib/i18n";
+import { Mascot } from "../../../components/ui";
 
 export default function AdminLoginPage() {
+  const t = useT();
   return (
     <main className="check shell">
-      <a href="/">Back to SkinSense</a>
+      <nav className="nav">
+        <a className="brand" href="/">
+          <Mascot small />
+          <strong>{t("nav.brand")}</strong>
+        </a>
+        <span className="nav-links">
+          <LanguageToggle />
+        </span>
+      </nav>
+
       <LoginForm
-        heading="Admin sign-in"
-        lede="Sign in to the operations workspace."
+        heading={t("auth.adminTitle")}
+        lede={t("auth.adminLede")}
       >
+        <p className="muted">{t("auth.adminNote")}</p>
         <p>
-          This page is a shortcut, not a gate. Every admin route checks the role
-          on the server, so an account without it is refused by the API whatever
-          page it signed in from.
-        </p>
-        <p>
-          <a href="/login">Customer sign-in</a>
+          <a href="/login">{t("auth.signInTitle")}</a>
         </p>
       </LoginForm>
     </main>

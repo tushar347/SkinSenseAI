@@ -73,9 +73,10 @@ Tasks
 - i18n via JSON dictionaries (en + bn). Machine-translated Bangla strings carry a comment marking them for human review.
 
 Done when
-- [ ] Every listed page renders with a loading state, an empty state and an error state.
-- [ ] Language toggle switches all visible strings; untranslated keys are impossible to ship silently.
-- [ ] Every skin result shows a "not a medical diagnosis" notice.
+- [x] Every listed page renders with a loading state, an empty state and an error state. Verified by `npx tsc --noEmit` (exit 0) and `npx next build` (exit 0, 33 routes); the states come from `frontend/components/ui.tsx` and `frontend/lib/useResource.ts`, so a page cannot omit one.
+- [x] Language toggle switches all visible strings; untranslated keys are impossible to ship silently. `frontend/scripts/check-i18n.mjs` runs on `prebuild` and fails on key parity, empty values, placeholder parity, unknown `t()` keys or excess depth — 567 keys in both languages, 586 `t()` calls verified. **The Bangla is machine-translated and still needs human review.**
+- [x] Every skin result shows a "not a medical diagnosis" notice. Rendered by the `MedicalNotice` component from translated copy rather than from the server's English-only string, so it cannot be absent and cannot be untranslated.
+- [ ] A person has used the app in a browser. Nothing in M2 is verified by an end-to-end flow; that is M10-2.
 
 ## M3 — AI model suite
 

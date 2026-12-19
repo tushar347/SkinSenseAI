@@ -1,7 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
+import { useState } from "react";
+import { apiRequest, redirectToLogin } from "../../lib/api";
+import { useT } from "../../lib/i18n";
+import { useResource } from "../../lib/useResource";
+import { WorkspaceNav } from "../../components/WorkspaceNav";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  ErrorState,
+  Loading,
+  MascotTip,
+} from "../../components/ui";
 
 type Session = {
   id: string;
@@ -15,56 +26,48 @@ type Session = {
 
 type SessionList = { sessions: Session[]; max_active_sessions: number };
 
-function describe(session: Session): string {
-  if (!session.user_agent) return "Unknown device";
-  // The raw user-agent string is unreadable; pull out the one useful part.
+/**
+ * The raw user-agent string is unreadable; pull out the one useful part.
+ *
+ * The fallback is passed in rather than hard-coded, because "Unknown device" is
+ * a translated string and this function is not a component.
+ */
+function describe(session: Session, fallback: string): string {
+  if (!session.user_agent) return fallback;
   const browser = /Firefox\/|Edg\/|Chrome\/|Safari\//.exec(session.user_agent)?.[0];
   const system = /\(([^)]+)\)/.exec(session.user_agent)?.[1];
   const name = browser ? browser.replace("/", " ") : "Browser";
   return system ? `${name} · ${system}` : name;
 }
 
-function when(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : "Unknown";
-}
-
 export default function SessionsPage() {
-  const [sessions, setSessions] = useState<Session[]>([]);
+  const t = useT();
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    apiRequest<SessionList>("/api/v1/sessions")
-      .then((result) => setSessions(result.sessions))
-      .catch((reason) => {
-        if (reason instanceof ApiError && reason.status === 401) {
-          redirectToLogin();
-          return;
-        }
-        setError(
-          reason instanceof Error ? reason.message : "Unable to load sessions",
-        );
-      })
-      .finally(() => setLoading(false));
-  }, []);
+  const { data, error: loadError, loading, refresh } = useResource(
+    () => apiRequest<SessionList>("/api/v1/sessions"),
+    [],
+  );
+  const sessions = data?.sessions ?? [];
 
   async function revoke(id: string) {
     setBusy(true);
     setError("");
     try {
       await apiRequest(`/api/v1/sessions/${id}`, { method: "DELETE" });
-      setSessions((current) => current.filter((item) => item.id !== id));
-      setMessage("That device is signed out.");
+      setMessage(t("sessions.revoked"));
+      refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not sign out.");
+      setError(reason instanceof Error ? reason.message : t("sessions.failed"));
     } finally {
       setBusy(false);
     }
   }
 
   async function revokeAll(keepCurrent: boolean) {
+    if (!keepCurrent && !window.confirm(t("sessions.revokeAllConfirm"))) return;
     setBusy(true);
     setError("");
     try {
@@ -77,59 +80,96 @@ export default function SessionsPage() {
         redirectToLogin();
         return;
       }
-      setSessions((current) => current.filter((item) => item.current));
-      setMessage(`Signed out ${result.revoked} other device(s).`);
+      setMessage(t("sessions.revokeOthersDone", { count: result.revoked }));
+      refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not sign out.");
+      setError(reason instanceof Error ? reason.message : t("sessions.failed"));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <main className="check shell">
-      <a href="/dashboard">Back to dashboard</a>
-      <h1>Signed-in devices</h1>
-      <p>
-        These are the sessions that can access your account right now. Sign out
-        anything you do not recognise.
-      </p>
-      {loading && <p>Loading sessions...</p>}
+    <main className="shell">
+      <WorkspaceNav />
+      <p className="eyebrow">{t("nav.sessions")}</p>
+      <h1>{t("sessions.title")}</h1>
+      <p className="lede">{t("sessions.lede")}</p>
+
+      {loading && <Loading label={t("common.loading")} cards={2} />}
+      {loadError !== null && (
+        <ErrorState
+          error={loadError}
+          onRetry={refresh}
+          title={t("sessions.loadFailed")}
+        />
+      )}
+
       {error && (
-        <p role="alert" className="notice">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}
       {message && (
-        <p role="status" className="notice">
+        <p role="status" className="notice notice-ok">
           {message}
         </p>
       )}
-      <div className="history-list">
-        {sessions.map((session) => (
-          <article className="history-item" key={session.id}>
-            <div>
-              <span>{session.current ? "THIS DEVICE" : "OTHER DEVICE"}</span>
-              <h2>{describe(session)}</h2>
-              <p>IP: {session.ip_address ?? "Unknown"}</p>
-              <p>Last used: {when(session.last_used_at)}</p>
-              <p>Expires: {when(session.expires_at)}</p>
-            </div>
-            {!session.current && (
-              <button
-                className="secondary"
-                onClick={() => revoke(session.id)}
-                disabled={busy}
-              >
-                Sign out
-              </button>
-            )}
-          </article>
-        ))}
-      </div>
-      {!loading && sessions.length === 0 && (
-        <p className="notice">No active sessions.</p>
+
+      {data && sessions.length === 0 && (
+        <EmptyState
+          title={t("sessions.emptyTitle")}
+          body={t("sessions.emptyBody")}
+        />
       )}
+
+      {sessions.length > 0 && (
+        <div className="history-list section">
+          {sessions.map((session) => (
+            <Card key={session.id}>
+              <div className="row-between">
+                <Badge tone={session.current ? "ok" : "default"}>
+                  {session.current
+                    ? t("sessions.thisDevice")
+                    : t("sessions.otherDevice")}
+                </Badge>
+                <span className="faint">
+                  {session.ip_address ?? t("sessions.unknownIp")}
+                </span>
+              </div>
+              <h2>{describe(session, t("sessions.unknownDevice"))}</h2>
+              <p className="muted">
+                {t("sessions.lastUsed")}:{" "}
+                {session.last_used_at
+                  ? new Date(session.last_used_at).toLocaleString()
+                  : t("common.unknown")}
+              </p>
+              <p className="muted">
+                {t("sessions.created")}:{" "}
+                {session.created_at
+                  ? new Date(session.created_at).toLocaleString()
+                  : t("common.unknown")}
+              </p>
+              <p className="muted">
+                {t("sessions.expires")}:{" "}
+                {session.expires_at
+                  ? new Date(session.expires_at).toLocaleString()
+                  : t("common.unknown")}
+              </p>
+              {!session.current && (
+                <button
+                  className="secondary btn-small"
+                  onClick={() => revoke(session.id)}
+                  disabled={busy}
+                >
+                  {busy ? t("sessions.revoking") : t("sessions.revoke")}
+                </button>
+              )}
+            </Card>
+          ))}
+        </div>
+      )}
+
       {sessions.length > 1 && (
         <div className="actions">
           <button
@@ -137,13 +177,17 @@ export default function SessionsPage() {
             onClick={() => revokeAll(true)}
             disabled={busy}
           >
-            Sign out other devices
+            {t("sessions.revokeOthers")}
           </button>
-          <button className="primary" onClick={() => revokeAll(false)} disabled={busy}>
-            Sign out everywhere
+          <button className="danger" onClick={() => revokeAll(false)} disabled={busy}>
+            {t("sessions.revokeAll")}
           </button>
         </div>
       )}
+
+      <div className="section">
+        <MascotTip>{t("sessions.ipNote")}</MascotTip>
+      </div>
     </main>
   );
 }

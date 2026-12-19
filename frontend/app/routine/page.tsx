@@ -1,7 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
+import { apiRequest } from "../../lib/api";
+import { useT } from "../../lib/i18n";
+import { useResource } from "../../lib/useResource";
+import { WorkspaceNav } from "../../components/WorkspaceNav";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  ErrorState,
+  Loading,
+  MascotTip,
+} from "../../components/ui";
 
 type RoutineItem = {
   product_id: string | null;
@@ -18,33 +28,31 @@ type Routine = {
   optional: RoutineItem[];
 };
 
-const EMPTY: Routine = { morning: [], evening: [], optional: [] };
-
 function RoutineSection({
   title,
   items,
+  emptyLabel,
 }: {
   title: string;
   items: RoutineItem[];
+  emptyLabel: string;
 }) {
   return (
-    <section>
+    <section className="section">
       <h2>{title}</h2>
       {items.length === 0 ? (
-        <p>Nothing here yet.</p>
+        <p className="muted">{emptyLabel}</p>
       ) : (
         <div className="history-list">
-          {items.map((item) => (
-            <article className="history-item" key={`${title}-${item.role}`}>
-              <div>
-                <span>{item.role}</span>
-                <h2>{item.product_name}</h2>
-                <p>{item.explanation}</p>
+          {items.map((item, index) => (
+            <Card key={`${item.role}-${item.product_name}-${index}`}>
+              <div className="row-between">
+                <Badge>{item.role}</Badge>
+                <span className="faint">{item.action}</span>
               </div>
-              <div>
-                <p>{item.action}</p>
-              </div>
-            </article>
+              <h3>{item.product_name}</h3>
+              <p className="muted">{item.explanation}</p>
+            </Card>
           ))}
         </div>
       )}
@@ -53,53 +61,71 @@ function RoutineSection({
 }
 
 export default function RoutinePage() {
-  const [routine, setRoutine] = useState<Routine>(EMPTY);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    apiRequest<Routine>("/api/v1/routine")
-      .then(setRoutine)
-      .catch((reason) => {
-        if (reason instanceof ApiError && reason.status === 401) {
-          redirectToLogin();
-          return;
-        }
-        setError(
-          reason instanceof Error ? reason.message : "Unable to load routine",
-        );
-      })
-      .finally(() => setLoading(false));
-  }, []);
+  const t = useT();
+  const { data, error, loading, refresh } = useResource(
+    () => apiRequest<Routine>("/api/v1/routine"),
+    [],
+  );
 
   const isEmpty =
-    !loading &&
-    routine.morning.length === 0 &&
-    routine.evening.length === 0 &&
-    routine.optional.length === 0;
+    data !== null &&
+    data.morning.length === 0 &&
+    data.evening.length === 0 &&
+    data.optional.length === 0;
 
   return (
-    <main className="check shell">
-      <a href="/dashboard">Back to dashboard</a>
-      <h1>Your routine</h1>
-      <p>
-        Built only from products you already own and marked active. It is a
-        cosmetic routine suggestion, not medical advice.
-      </p>
-      {error && (
-        <p role="alert" className="notice">
-          {error}
-        </p>
+    <main className="shell">
+      <WorkspaceNav />
+      <p className="eyebrow">{t("nav.routine")}</p>
+      <h1>{t("routine.title")}</h1>
+      <p className="lede">{t("routine.lede")}</p>
+
+      {loading && <Loading label={t("routine.loadingRoutine")} cards={2} />}
+      {error !== null && (
+        <ErrorState
+          error={error}
+          onRetry={refresh}
+          title={t("routine.loadFailed")}
+        />
       )}
-      {loading && <p>Loading routine...</p>}
+
       {isEmpty && (
-        <p className="notice">
-          No active products yet. Add products you own to build a routine.
-        </p>
+        <div className="section">
+          <EmptyState
+            title={t("routine.emptyTitle")}
+            body={t("routine.emptyBody")}
+            action={
+              <a className="primary" href="/scanner">
+                {t("routine.addProducts")}
+              </a>
+            }
+          />
+        </div>
       )}
-      <RoutineSection title="Morning" items={routine.morning} />
-      <RoutineSection title="Evening" items={routine.evening} />
-      <RoutineSection title="Optional" items={routine.optional} />
+
+      {data && !isEmpty && (
+        <>
+          <RoutineSection
+            title={t("routine.morning")}
+            items={data.morning}
+            emptyLabel={t("routine.nothingHere")}
+          />
+          <RoutineSection
+            title={t("routine.evening")}
+            items={data.evening}
+            emptyLabel={t("routine.nothingHere")}
+          />
+          <RoutineSection
+            title={t("routine.optionalSteps")}
+            items={data.optional}
+            emptyLabel={t("routine.nothingHere")}
+          />
+        </>
+      )}
+
+      <div className="section">
+        <MascotTip>{t("routine.lede")}</MascotTip>
+      </div>
     </main>
   );
 }

@@ -1,13 +1,19 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { apiRequest, Tokens } from "../../lib/api";
+import { useState, type FormEvent } from "react";
+import { apiRequest, type Tokens } from "../../lib/api";
+import { useT, LanguageToggle } from "../../lib/i18n";
+import { Mascot } from "../../components/ui";
 
 export default function RegisterPage() {
+  const t = useT();
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    setBusy(true);
     const data = new FormData(event.currentTarget);
     try {
       // The server sets httpOnly cookies; nothing is stored in the page.
@@ -18,38 +24,59 @@ export default function RegisterPage() {
           password: data.get("password"),
         }),
       });
-      window.location.href = "/dashboard";
+      window.location.href = "/onboarding";
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to register");
+      setError(
+        reason instanceof Error ? reason.message : t("passwordReset.registerFailed"),
+      );
+      setBusy(false);
     }
   }
+
   return (
     <main className="check shell">
-      <a href="/">Back to SkinSense</a>
-      <h1>Create your account</h1>
-      <p>Your scan history and routine stay behind your account.</p>
+      <nav className="nav">
+        <a className="brand" href="/">
+          <Mascot small />
+          <strong>{t("nav.brand")}</strong>
+        </a>
+        <span className="nav-links">
+          <LanguageToggle />
+        </span>
+      </nav>
+
+      <h1>{t("auth.registerTitle")}</h1>
+      <p className="lede">{t("auth.registerLede")}</p>
+
       <form onSubmit={submit}>
-        <label htmlFor="email">Email</label>
-        <input id="email" name="email" type="email" required />
-        <label htmlFor="password">Password</label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          minLength={8}
-          required
-        />
-        <button className="primary" type="submit">
-          Create account
+        <div className="field">
+          <label htmlFor="email">{t("auth.email")}</label>
+          <input id="email" name="email" type="email" autoComplete="email" required />
+        </div>
+        <div className="field">
+          <label htmlFor="password">{t("auth.password")}</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            required
+          />
+        </div>
+        <button className="primary" type="submit" disabled={busy}>
+          {busy ? t("auth.registering") : t("auth.registerButton")}
         </button>
       </form>
+
       {error && (
-        <p role="alert" className="notice">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}
+
       <p>
-        <a href="/login">Already have an account?</a>
+        <a href="/login">{t("auth.haveAccount")}</a>
       </p>
     </main>
   );

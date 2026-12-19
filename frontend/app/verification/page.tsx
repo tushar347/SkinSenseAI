@@ -1,7 +1,17 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
-import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
+import { useState, type FormEvent } from "react";
+import { apiRequest } from "../../lib/api";
+import { useT } from "../../lib/i18n";
+import { useResource } from "../../lib/useResource";
+import { WorkspaceNav } from "../../components/WorkspaceNav";
+import {
+  Badge,
+  Card,
+  ErrorState,
+  Loading,
+  MascotTip,
+} from "../../components/ui";
 
 type Status = {
   email: string;
@@ -25,32 +35,16 @@ type Channel = "EMAIL" | "PHONE";
  *    as before, so this page never blocks anything and never says "you must".
  */
 export default function VerificationPage() {
-  const [status, setStatus] = useState<Status | null>(null);
+  const t = useT();
   const [channel, setChannel] = useState<Channel | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => {
-    setLoading(true);
-    apiRequest<Status>("/api/v1/verification/status")
-      .then(setStatus)
-      .catch((reason) => {
-        if (reason instanceof ApiError && reason.status === 401) {
-          redirectToLogin();
-          return;
-        }
-        setError(
-          reason instanceof Error
-            ? reason.message
-            : "Unable to load verification settings",
-        );
-      })
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(load, [load]);
+  const { data: status, error: loadError, loading, refresh } = useResource(
+    () => apiRequest<Status>("/api/v1/verification/status"),
+    [],
+  );
 
   async function run(action: () => Promise<void>, success: string) {
     setBusy(true);
@@ -60,7 +54,9 @@ export default function VerificationPage() {
       await action();
       if (success) setMessage(success);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That did not work.");
+      setError(
+        reason instanceof Error ? reason.message : t("verification.failed"),
+      );
     } finally {
       setBusy(false);
     }
@@ -70,7 +66,7 @@ export default function VerificationPage() {
     await run(async () => {
       await apiRequest("/api/v1/verification/email/send", { method: "POST" });
       setChannel("EMAIL");
-    }, "Code sent. In development it is printed to the server console.");
+    }, t("verification.sent"));
   }
 
   async function sendPhone(event: FormEvent<HTMLFormElement>) {
@@ -82,7 +78,7 @@ export default function VerificationPage() {
         body: JSON.stringify({ phone: String(data.get("phone") ?? "") }),
       });
       setChannel("PHONE");
-    }, "Code sent. In development it is printed to the server console.");
+    }, t("verification.sent"));
   }
 
   async function confirm(event: FormEvent<HTMLFormElement>) {
@@ -98,115 +94,155 @@ export default function VerificationPage() {
         }),
       });
       setChannel(null);
-      load();
-    }, "Verified.");
+      refresh();
+    }, t("verification.confirmed"));
   }
 
-  const codeForm = channel && (
-    <section>
-      <h2>Enter the code</h2>
-      <p>
-        It is six digits and lasts 15 minutes. Asking for another code makes the
-        previous one stop working.
-      </p>
-      <form onSubmit={confirm}>
-        <label htmlFor="code">Code</label>
-        <input
-          id="code"
-          name="code"
-          autoComplete="one-time-code"
-          inputMode="numeric"
-          maxLength={16}
-          required
-        />
-        <button className="primary" type="submit" disabled={busy}>
-          Confirm
-        </button>
-        <button
-          className="secondary"
-          type="button"
-          onClick={() => setChannel(null)}
-          disabled={busy}
-        >
-          Cancel
-        </button>
-      </form>
-    </section>
-  );
-
   return (
-    <main className="check shell">
-      <a href="/dashboard">Back to dashboard</a>
-      <h1>Verify your contact details</h1>
-      <p>
-        A verified email or number is how we know a reset request really came
-        from you. It is optional: your account keeps working either way.
-      </p>
+    <main className="shell">
+      <WorkspaceNav />
+      <div className="check">
+        <p className="eyebrow">{t("nav.verification")}</p>
+        <h1>{t("verification.title")}</h1>
+        <p className="lede">{t("verification.lede")}</p>
 
-      {loading && <p>Loading...</p>}
-      {error && (
-        <p role="alert" className="notice">
-          {error}
-        </p>
-      )}
-      {message && (
-        <p role="status" className="notice">
-          {message}
-        </p>
-      )}
+        {loading && <Loading label={t("common.loading")} />}
+        {loadError !== null && (
+          <ErrorState
+            error={loadError}
+            onRetry={refresh}
+            title={t("verification.loadFailed")}
+          />
+        )}
 
-      {status && !channel && (
-        <>
-          <section>
-            <h2>Email</h2>
-            <p>
-              {status.email}
-              {status.email_verified
-                ? ` — verified on ${status.email_verified_at}`
-                : " — not verified yet"}
-            </p>
-            {status.email_verified ? (
-              <p className="notice">This address is already verified.</p>
-            ) : (
-              <button className="primary" type="button" onClick={sendEmail} disabled={busy}>
-                Send a code to this address
+        {error && (
+          <p role="alert" className="notice notice-error">
+            {error}
+          </p>
+        )}
+        {message && (
+          <p role="status" className="notice notice-ok">
+            {message}
+          </p>
+        )}
+
+        {status && !channel && (
+          <>
+            <Card className="section">
+              <div className="row-between">
+                <h2>{t("verification.emailLabel")}</h2>
+                <Badge tone={status.email_verified ? "ok" : "warn"}>
+                  {status.email_verified
+                    ? t("verification.verified")
+                    : t("verification.notVerified")}
+                </Badge>
+              </div>
+              <p className="muted">{status.email}</p>
+              {status.email_verified ? (
+                <p className="notice notice-ok">
+                  {status.email_verified_at
+                    ? t("verification.verifiedOn", {
+                        date: new Date(status.email_verified_at).toLocaleString(),
+                      })
+                    : t("verification.alreadyVerified")}
+                </p>
+              ) : (
+                <button
+                  className="primary"
+                  type="button"
+                  onClick={sendEmail}
+                  disabled={busy}
+                >
+                  {busy ? t("verification.sending") : t("verification.sendEmail")}
+                </button>
+              )}
+            </Card>
+
+            <Card className="section">
+              <div className="row-between">
+                <h2>{t("verification.phoneLabel")}</h2>
+                {status.phone && (
+                  <Badge tone={status.phone_verified ? "ok" : "warn"}>
+                    {status.phone_verified
+                      ? t("verification.verified")
+                      : t("verification.notVerified")}
+                  </Badge>
+                )}
+              </div>
+              <p className="muted">
+                {status.phone ?? t("verification.noPhone")}
+                {status.phone_verified && status.phone_verified_at
+                  ? ` · ${t("verification.verifiedOn", {
+                      date: new Date(status.phone_verified_at).toLocaleString(),
+                    })}`
+                  : ""}
+              </p>
+              <form onSubmit={sendPhone}>
+                <div className="field">
+                  <label htmlFor="phone">{t("verification.phoneLabel")}</label>
+                  <input
+                    id="phone"
+                    name="phone"
+                    type="tel"
+                    autoComplete="tel"
+                    placeholder={t("verification.phonePlaceholder")}
+                    defaultValue={status.phone ?? ""}
+                    required
+                  />
+                  <p className="field-hint">{t("verification.phoneHelp")}</p>
+                </div>
+                <button className="secondary" type="submit" disabled={busy}>
+                  {busy
+                    ? t("verification.sending")
+                    : status.phone
+                      ? t("verification.changeNumber")
+                      : t("verification.sendPhone")}
+                </button>
+              </form>
+              {status.phone && (
+                <p className="muted">{t("verification.phoneChangeNote")}</p>
+              )}
+            </Card>
+          </>
+        )}
+
+        {channel && (
+          <Card tone="blush" className="section">
+            <h2>{t("verification.codeTitle")}</h2>
+            <p className="muted">{t("verification.codeHelp")}</p>
+            <form onSubmit={confirm}>
+              <div className="field">
+                <label htmlFor="code">{t("verification.codeLabel")}</label>
+                <input
+                  id="code"
+                  name="code"
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  maxLength={16}
+                  required
+                />
+              </div>
+              <button className="primary" type="submit" disabled={busy}>
+                {busy
+                  ? t("verification.confirming")
+                  : t("verification.confirmButton")}
               </button>
-            )}
-          </section>
-
-          <section>
-            <h2>Phone</h2>
-            <p>
-              {status.phone
-                ? `${status.phone}${status.phone_verified ? ` — verified on ${status.phone_verified_at}` : " — not verified yet"}`
-                : "No number on this account."}
-            </p>
-            <form onSubmit={sendPhone}>
-              <label htmlFor="phone">Bangladeshi number</label>
-              <input
-                id="phone"
-                name="phone"
-                type="tel"
-                autoComplete="tel"
-                placeholder="01712345678"
-                defaultValue={status.phone ?? ""}
-                required
-              />
-              <button className="secondary" type="submit" disabled={busy}>
-                {status.phone ? "Change number and send a code" : "Send a code"}
+              <button
+                className="secondary"
+                type="button"
+                onClick={() => setChannel(null)}
+                disabled={busy}
+              >
+                {t("common.cancel")}
               </button>
             </form>
-            {status.phone && (
-              <p>
-                Changing the number clears the verification on the old one, because
-                the new number has not been proven yet.
-              </p>
-            )}
-          </section>
-        </>
-      )}
+          </Card>
+        )}
 
-      {codeForm}
+        <div className="section">
+          <MascotTip>{t("verification.deliveryNote")}</MascotTip>
+        </div>
+      </div>
     </main>
   );
 }
