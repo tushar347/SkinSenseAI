@@ -47,8 +47,29 @@ def _headers(test_client, email: str) -> dict[str, str]:
 
 
 def _image(size=(400, 400)) -> bytes:
+    """A photo-shaped PNG the capture gate accepts.
+
+    It used to be a flat grey square, which the old gate accepted — its blur
+    metric could not fire at all. M3.1 fixed the metric, so a flat image is now
+    correctly rejected as `IMAGE_BLURRY` and `NOT_A_PHOTO`, and every test that
+    uploaded one was only ever reaching a predictor because the gate was
+    broken. A deterministic noise field is used instead of a random one so the
+    bytes are identical on every run.
+    """
+    import random
+
+    rng = random.Random(2026)
+    image = Image.new("RGB", size)
+    pixels = image.load()
+    for y in range(size[1]):
+        for x in range(size[0]):
+            pixels[x, y] = (
+                rng.randint(60, 200),
+                rng.randint(60, 200),
+                rng.randint(60, 200),
+            )
     output = BytesIO()
-    Image.new("RGB", size, (128, 128, 128)).save(output, format="PNG")
+    image.save(output, format="PNG")
     return output.getvalue()
 
 
@@ -106,6 +127,31 @@ def test_a_quality_rejected_scan_is_not_presented_as_a_real_result(client) -> No
     assert body["mock"] is False
     assert body["result_source"] == "none"
     assert body["probabilities"] == {}
+
+
+def test_a_rejected_scan_says_nothing_was_analysed(client) -> None:
+    """The stored message is the report page's lede, directly above the fix hints.
+
+    It used to advise "better lighting and focus" for every rejection. That is
+    wrong advice for a screenshot, a too-small crop or a clipped frame, and once
+    M3.1 put per-issue instructions underneath it, the page contradicted itself:
+    a headline telling the reader to fix the lighting above a list saying the
+    image is a screenshot.
+
+    So the message states the one fact the issue codes do not carry — nothing was
+    analysed, so there is no result to read — and leaves the advice to the hints,
+    which are translated and are specific to what was measured.
+    """
+    test_client, _ = client
+    headers = _headers(test_client, "message@example.com")
+    body = _scan(test_client, headers, size=(32, 32))
+
+    message = body["message"].lower()
+    assert body["status"] == "QUALITY_REJECTED"
+    assert "not analysed" in message, body["message"]
+    # No advice here: the hints own it, and generic advice is what was wrong.
+    for word in ("lighting", "focus", "blurry", "bright"):
+        assert word not in message, f"{word!r} belongs in a per-issue hint, not the lede"
 
 
 def test_a_mock_scan_is_reported_as_mock(client) -> None:

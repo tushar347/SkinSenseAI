@@ -128,7 +128,17 @@ class ImageQualityResult(TimestampMixin, Base):
     width: Mapped[int | None] = mapped_column(Integer)
     height: Mapped[int | None] = mapped_column(Integer)
     brightness: Mapped[float | None] = mapped_column(Float)
-    blur_score: Mapped[float | None] = mapped_column(Float)
+    # `blur_score` was dropped in M3.1: it was the second moment of a FIND_EDGES
+    # histogram against a threshold of 8.0 and could never fire, because Pillow's
+    # Kernel filter leaves the outermost pixel ring unfiltered. See
+    # `ai/inference/quality.py`. Historical rows keep their old value in the
+    # column until the migration drops it; nothing reads it.
+    sharpness: Mapped[float | None] = mapped_column(Float)
+    clipped_fraction: Mapped[float | None] = mapped_column(Float)
+    flatness: Mapped[float | None] = mapped_column(Float)
+    # Recorded for evaluation and never used to reject — the measured rejection
+    # rate tracks luminance, which would make this a gate on skin tone.
+    skin_fraction: Mapped[float | None] = mapped_column(Float)
     scan: Mapped[SkinScan] = relationship(back_populates="quality")
 
 

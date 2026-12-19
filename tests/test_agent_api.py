@@ -56,12 +56,32 @@ def _my_scans(test_client, headers) -> list[dict]:
 
 
 def _scan(test_client, headers, size=(400, 400)) -> dict:
+    """Upload one scan the capture gate accepts.
+
+    A flat grey square was enough while the gate's blur metric could not fire.
+    M3.1 fixed the metric, so a flat image is now correctly rejected as
+    `IMAGE_BLURRY` and `NOT_A_PHOTO` — and this helper would have been creating
+    quality-rejected scans all along, which is why the assertions on
+    `result_source` needed a predictor stub to reach `model`. A deterministic
+    noise field keeps the bytes identical on every run.
+    """
+    import random
     from io import BytesIO
 
     from PIL import Image
 
+    rng = random.Random(2026)
+    image = Image.new("RGB", size)
+    pixels = image.load()
+    for y in range(size[1]):
+        for x in range(size[0]):
+            pixels[x, y] = (
+                rng.randint(60, 200),
+                rng.randint(60, 200),
+                rng.randint(60, 200),
+            )
     output = BytesIO()
-    Image.new("RGB", size, (128, 128, 128)).save(output, format="PNG")
+    image.save(output, format="PNG")
     test_client.put("/api/v1/consents/SCAN_PROCESSING", headers=headers, json={"granted": True})
     response = test_client.post(
         "/api/v1/skin/scan",

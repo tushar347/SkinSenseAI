@@ -14,6 +14,7 @@
  */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 /** Minimal browser globals: `document.cookie` and `window.location`. */
 const cookieJar = { value: "" };
@@ -473,6 +474,111 @@ await test("an unrecognised source falls back to the honest line", () => {
       `${String(value)} must not be presented as a real result`,
     );
     assert.equal(showsNoModelBadge(value), true);
+  }
+});
+
+/* --- what the capture gate's issue codes tell the reader -------------------- */
+
+/**
+ * M3.1 asks for user-friendly fix hints. The report page printed the codes
+ * themselves — `IMAGE_BLURRY, NOT_A_PHOTO` — which names the problem in a
+ * machine's vocabulary and says nothing about what to do about it.
+ *
+ * The mapping is tested rather than the rendered card because this repository has
+ * no component test runner; `scripts/test-api.mjs` imports plain modules under
+ * Node and a page's JSX is unreachable from here.
+ */
+const { captureFixKey } = await import("../lib/captureHints.ts");
+
+/**
+ * Every code the gate can emit. Written out here rather than imported from
+ * `captureHints.ts`, because a test that reads the set it is checking cannot
+ * notice a code that was wrongly added or wrongly removed — and the server's set
+ * is what has to be covered, not this file's own opinion of it.
+ *
+ * `tests/test_quality.py::test_every_issue_code_is_one_the_client_can_act_on`
+ * pins the same six from the other side.
+ */
+const GATE_ISSUE_CODES = [
+  "IMAGE_TOO_SMALL",
+  "IMAGE_BLURRY",
+  "IMAGE_TOO_DARK",
+  "IMAGE_TOO_BRIGHT",
+  "IMAGE_CLIPPED",
+  "NOT_A_PHOTO",
+];
+
+for (const code of GATE_ISSUE_CODES) {
+  await test(`${code} gets its own hint, not a generic one`, () => {
+    const key = captureFixKey(code);
+    assert.notEqual(
+      key,
+      "report.fixUnknown",
+      `${code} must have a specific instruction`,
+    );
+    assert.ok(key.startsWith("report.fix"), key);
+  });
+}
+
+await test("every gate code maps to a distinct hint", () => {
+  // Six codes collapsing onto one key would leave a reader with the same
+  // instruction for an out-of-focus photo and for a screenshot, which is the
+  // failure the per-code hints exist to fix.
+  const keys = GATE_ISSUE_CODES.map(captureFixKey);
+  assert.equal(new Set(keys).size, GATE_ISSUE_CODES.length, `keys: ${keys}`);
+});
+
+await test("an unrecognised code falls back to the generic retake", () => {
+  // A code added on the server later must not be given a meaning this file has
+  // never seen: the failure that would cause is a hint that sounds authoritative
+  // and describes something nobody measured.
+  for (const value of ["", "IMAGE_BLURRY ", "image_blurry", "FACE_MISSING", undefined, null, 0]) {
+    assert.equal(
+      captureFixKey(value),
+      "report.fixUnknown",
+      `${String(value)} must not be given a specific hint`,
+    );
+  }
+});
+
+await test("an inherited Object.prototype key is not treated as a code", () => {
+  // `FIX_KEYS` is a plain object, so indexing it without an own-property check
+  // would resolve these to functions rather than to a dictionary key.
+  for (const value of ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]) {
+    assert.equal(
+      captureFixKey(value),
+      "report.fixUnknown",
+      `${value} must not resolve through the prototype chain`,
+    );
+  }
+});
+
+await test("every hint key this module can return exists in both dictionaries", () => {
+  // The gap the i18n guard cannot close. It verifies literal `t("section.key")`
+  // calls, and these keys arrive through a function, so it never sees them — a
+  // rename in `en.json` would pass the guard and print the raw key to a reader.
+  // `CaptureFixKey` being derived from `en.json` makes a rename a type error,
+  // but `node scripts/test-api.mjs` runs without a type checker, so the same
+  // property is asserted here at runtime.
+  const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+  const bn = JSON.parse(readFileSync(new URL("../i18n/bn.json", import.meta.url), "utf8"));
+
+  const reachable = new Set([
+    ...GATE_ISSUE_CODES.map(captureFixKey),
+    captureFixKey("an unrecognised code"),
+  ]);
+
+  for (const key of reachable) {
+    const [section, name] = key.split(".");
+    for (const [label, dictionary] of [["en.json", en], ["bn.json", bn]]) {
+      const text = dictionary[section]?.[name];
+      assert.equal(
+        typeof text,
+        "string",
+        `${label} has no text for ${key}, which captureFixKey can return`,
+      );
+      assert.notEqual(text.trim(), "", `${label}: ${key} is empty`);
+    }
   }
 });
 

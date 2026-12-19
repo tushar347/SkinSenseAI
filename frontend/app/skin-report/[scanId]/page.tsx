@@ -2,6 +2,7 @@
 
 import { use } from "react";
 import { apiRequest } from "../../../lib/api";
+import { captureFixKey } from "../../../lib/captureHints";
 import { useT } from "../../../lib/i18n";
 import { resultLineKey, showsNoModelBadge } from "../../../lib/resultSource";
 import { useResource } from "../../../lib/useResource";
@@ -25,7 +26,19 @@ type Scan = {
     width?: number;
     height?: number;
     brightness?: number;
-    blur_score?: number;
+    /**
+     * M3.1's replacement for `blur_score`. A row written before that change has
+     * `undefined` here rather than a stale number that would read as a
+     * measurement of something else.
+     */
+    sharpness?: number;
+    clipped_fraction?: number;
+    flatness?: number;
+    /**
+     * Measured and reported, never used to reject: its rejection rate tracks how
+     * a person's skin photographs. See `ai/inference/quality.py`.
+     */
+    skin_fraction?: number;
   };
   message: string;
   model_version: string;
@@ -130,10 +143,24 @@ export default function ReportPage({
                     ? t("report.qualityAccepted")
                     : t("report.qualityRetake")}
                 </h2>
-                <p className="muted">
-                  {scan.quality?.issues?.join(", ") ||
-                    t("report.noQualityIssues")}
-                </p>
+                {/* M3.1's fix hints. This card used to print the gate's issue
+                 * codes — `IMAGE_BLURRY, NOT_A_PHOTO` — which names the problem
+                 * in a machine's vocabulary and tells the reader nothing about
+                 * what to do. Each code maps to one instruction; the mapping
+                 * lives in `lib/captureHints.ts` so it can be tested, because
+                 * nothing this repository runs can exercise JSX. */}
+                {scan.quality && scan.quality.issues.length > 0 ? (
+                  <>
+                    <p className="muted">{t("report.retakeAdvice")}</p>
+                    <ul className="list">
+                      {scan.quality.issues.map((issue) => (
+                        <li key={issue}>{t(captureFixKey(issue))}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p className="muted">{t("report.noQualityIssues")}</p>
+                )}
               </Card>
 
               <Card tone="lavender">

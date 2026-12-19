@@ -520,11 +520,19 @@ async def scan_skin(image: UploadFile = File(...), user: CurrentUser = None, db:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     prediction = None if not quality.accepted else predict(image_bytes)
     status_value = "QUALITY_REJECTED" if not quality.accepted else prediction.status
-    message = "Please retake the image with better lighting and focus." if not quality.accepted else prediction.message
+    # The stored message is the scan's headline, shown as the report page's lede
+    # and in the history list. It used to advise "better lighting and focus" for
+    # every rejection, which is wrong advice for a screenshot, a too-small crop or
+    # a clipped frame — and it now sits directly above M3.1's per-issue hints, so
+    # it would visibly contradict them. It states the fact the client cannot
+    # derive from the issue codes alone: nothing was analysed, so there is no
+    # result to read. The fix instructions are the hints; this says why they are
+    # being given.
+    message = "This photo was not analysed, so there is no result to read. The reasons are listed below." if not quality.accepted else prediction.message
     scan = SkinScan(user_id=user.id, status=status_value, message=message, model_version=prediction.model_version if prediction else settings.ai_model_version, is_mock=prediction.is_mock if prediction else False, safety_notice=SAFETY_NOTICE)
     db.add(scan)
     db.flush()
-    db.add(ImageQualityResult(scan_id=scan.id, accepted=quality.accepted, issues=quality.issues, width=quality.width, height=quality.height, brightness=quality.brightness, blur_score=quality.blur_score))
+    db.add(ImageQualityResult(scan_id=scan.id, accepted=quality.accepted, issues=quality.issues, width=quality.width, height=quality.height, brightness=quality.brightness, sharpness=quality.sharpness, clipped_fraction=quality.clipped_fraction, flatness=quality.flatness, skin_fraction=quality.skin_fraction))
     db.add(SkinPrediction(scan_id=scan.id, status=status_value, observations=prediction.observations if prediction else [], scores=prediction.scores if prediction else {}))
     if settings.store_scan_images and quality.accepted and history_consent_granted(db, user.id):
         settings.local_storage_path.mkdir(parents=True, exist_ok=True)
