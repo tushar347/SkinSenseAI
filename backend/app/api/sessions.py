@@ -17,10 +17,11 @@ help a user recognise a session. Nothing here is a device fingerprint.
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from sqlalchemy import func, select
 
 from backend.app.api.audit import record as record_audit
+from backend.app.api.cookies import clear_auth_cookies
 from backend.app.api.deps import CurrentUser, DbSession
 from backend.app.api.ratelimit import check as rate_limit_check
 from backend.app.api.ratelimit import client_key
@@ -123,12 +124,31 @@ def revoke_session(session_id: str, user: CurrentUser, db: DbSession):
 
 
 @router.delete("")
-def revoke_all_sessions(request: Request, user: CurrentUser, db: DbSession, keep_current: bool = False):
+def revoke_all_sessions(
+    request: Request,
+    response: Response,
+    user: CurrentUser,
+    db: DbSession,
+    keep_current: bool = False,
+):
     """Revoke every live session, optionally keeping the one making the request.
 
     `keep_current=false` is "sign out everywhere": the caller's own access token
-    dies too, which is the point. The client must clear its own cookies; the
-    response says how many sessions went so it can tell the user.
+    dies too, which is the point.
+
+    The cookies are cleared **by the server**, not by the client. Revoking the
+    session rows is what stops the tokens working, but the browser would still be
+    holding them: the access cookie is `httpOnly`, so JavaScript cannot delete
+    it, and a page that merely redirected to `/login` would leave a token for a
+    session the server no longer honours sitting in the jar — where it keeps
+    being sent on every request until its 30 minutes are up, and a shared device
+    keeps it for the next person. The only actor that can remove an httpOnly
+    cookie is the server that set it, so the deletion headers go out with the
+    revocation.
+
+    The cookies are cleared only when the caller signed out *everywhere*. With
+    `keep_current=true` the caller's own session survives by design, so clearing
+    its cookies would sign them out of the device they deliberately kept.
     """
     rate_limit_check("session_revoke_all", client_key(user_id=user.id))
     current_session_id = getattr(request.state, "session_id", None)
@@ -148,6 +168,8 @@ def revoke_all_sessions(request: Request, user: CurrentUser, db: DbSession, keep
         details={"revoked": revoked, "kept_current": keep_current},
     )
     db.commit()
+    if not keep_current:
+        clear_auth_cookies(response)
     return {"success": True, "revoked": revoked, "kept_current": keep_current}
 
 

@@ -1,0 +1,109 @@
+# Keep the build context small and free of anything that must never enter an image.
+#
+# There is no .dockerignore today, so `docker build .` ships the whole working
+# directory to the daemon: 418 MB of untracked smoke-run checkpoints under
+# `ai/models/`, 985 MB of `training_data/`, 358 MB of `frontend/node_modules/`
+# and every local `.db`. `COPY ai ./ai` in `docker/backend.Dockerfile` would then
+# bake the checkpoints into the image.
+#
+# `.gitignore` already excludes these, but Docker does not read it, and
+# `ai/models/` is ignored by a `models/` pattern that only matches at any depth
+# for the *git* rules — a `.dockerignore` pattern is the only thing the build
+# respects.
+#
+# This file is additive: it does not change what git tracks, and it is not a
+# substitute for `.gitignore`. Anything listed here is excluded from the image
+# only.
+
+# --- Version control and agent state -----------------------------------------
+.git/
+.gitignore
+.github/
+.claude-context/
+BACKUP/
+"SkinSense AI 2.0 BACKUP"/
+
+# --- Dependencies and build output -------------------------------------------
+node_modules/
+.venv/
+venv/
+ENV/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+frontend/.next/
+frontend/out/
+frontend/.turbo/
+*.tsbuildinfo
+
+# --- Model artefacts: checkpoints must be mounted or fetched, never baked -----
+# A checkpoint in an image is a checkpoint nobody can rotate or revoke, and the
+# 24-image smoke runs are development debris, not a servable model.
+ai/models/
+models/
+runs/
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.safetensors
+*.bin
+*.h5
+
+# --- Data ---------------------------------------------------------------------
+# `manifests/` is 17 MB of dataset split CSVs that only `ai/training/train.py`
+# reads, and the API never imports `ai.training`. The training image adds them
+# back; the API image does not need them.
+manifests/
+training_data/
+reports/
+*.csv
+*.xlsx
+
+# --- Databases and private storage -------------------------------------------
+# A `.db` in an image is a copy of somebody's data, and `storage/private/` holds
+# scan images under a consent regime that says who may see them.
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+storage/
+
+# --- User media ---------------------------------------------------------------
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.bmp
+*.tiff
+*.heic
+
+# --- Secrets and local configuration -----------------------------------------
+# `.env.example` is deliberately NOT excluded: it is the documented template and
+# has no real values.
+.env
+.env.*
+!.env.example
+
+# --- Logs and editor noise ----------------------------------------------------
+logs/
+*.log
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# --- Test suite ---------------------------------------------------------------
+# Not needed to serve the API. The backend test suite runs in CI against a
+# checked-out tree, not inside the runtime image.
+tests/
+pytest.ini

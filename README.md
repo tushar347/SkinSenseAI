@@ -32,12 +32,14 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 | `frontend/app/security` two-factor setup | Done | Setup, confirmation, recovery codes, disable, regenerate. Shows a setup key, not a QR code |
 | `frontend/app/sessions` device list | Done | Static page; the backend routes carry the RBAC and ownership checks |
 | httpOnly cookie auth + CSRF protection | Done | `backend/app/api/cookies.py`, `tests/test_cookies.py` (26 tests). `Bearer` headers still accepted |
-| Session and device management | Done | `backend/app/api/sessions.py`, `tests/test_sessions.py` (26 tests). Revoking a session kills its access tokens immediately |
+| Session and device management | Done | `backend/app/api/sessions.py`, `tests/test_sessions.py` (26 tests), `tests/test_signout_everywhere_cookies.py` (14 tests). Revoking a session kills its access tokens immediately. "Sign out everywhere" also sends the cookie-deletion headers — the access cookie is `httpOnly`, so no page can delete it, and without the server's help the browser would keep sending a dead token for 30 more minutes |
 | Roles and server-side RBAC | Done | `tests/test_rbac.py` — every privileged route is discovered from the route table and refused for a customer, and the suite fails if a new privileged route's path parameter has no test sample |
 | Separate login pages per role | Done | `/login`, `/seller/login`, `/admin/login` share `frontend/components/LoginForm.tsx` and one auth backend. The pages differ only in where they land; the server does not check which door was used |
 | Role-aware navigation | Done | `frontend/components/WorkspaceNav.tsx`, `frontend/lib/roles.ts`. Shows links for the roles that can use them. Presentation only — the server still checks every route |
-| Seller application and admin approval | Done | `backend/app/api/admin.py`, `tests/test_seller_approval.py` (19 tests; mutation-verified). Approval grants the `SELLER` role, which is what actually permits listing products. The seller **portal** (product CRUD, fulfilment, payouts) is M5; `/seller` is the entry point that exists today. A PENDING applicant cannot read their own status, because `GET /seller/profile` is role-gated and the role arrives on approval |
-| Audit logging for sensitive actions | Done | `backend/app/api/audit.py`, `tests/test_audit.py`, `tests/test_audit_actions.py`. Credential-shaped keys are redacted before the row is written. Covers login, consent change, scan delete, seller approval, the 2FA events, contact verification, session revocation, account deletion and model registration. A **failed** login is logged, not audited — an audit row would make that path slower than the unknown-email one and undo the timing equalisation |
+| Shared user context | Done | `frontend/lib/user.tsx` — one `/auth/me` per page load instead of one per component. **Lazy**: nothing is fetched until a component calls `useUser()`, so the seven public pages a signed-out visitor lands on do not each pay for a request that can only answer 401 |
+| Refresh-on-401 interceptor | Done | `frontend/lib/api.ts`, `frontend/scripts/test-api.mjs` (32 cases). One refresh in flight shared by every concurrent caller, retry once, then `redirectToLogin()`. Refresh **rotates** — it revokes the presented session and mints a new one — so two concurrent refreshes with the same cookie would leave the browser holding a session that is already revoked, which is why single-flight is a correctness requirement rather than an optimisation. A 401 that means "the password in the body was wrong" is never retried (`NO_REFRESH_PATHS`, 13 paths); retrying `POST /verification/confirm` would also spend a second of only five allowed guesses on a single typo |
+| Seller application and admin approval | Done | `backend/app/api/admin.py`, `tests/test_seller_approval.py` (23 tests; mutation-verified). Approval grants the `SELLER` role, which is what actually permits listing products. A PENDING applicant reads their own status from `GET /seller/application`; `GET /seller/profile` stays role-gated. The seller **portal** (product CRUD, fulfilment, payouts) is M5; `/seller` is the entry point that exists today. Note that a listing is created `PENDING_REVIEW` and **no admin approve-product endpoint exists**, so no listing can leave that state |
+| Audit logging for sensitive actions | Partial | `backend/app/api/audit.py`, `tests/test_audit.py`, `tests/test_audit_actions.py`. Credential-shaped keys are redacted before the row is written. 17 actions are recorded: login, consent change, scan delete, seller approve/reject, the 2FA events, contact verification, session revocation, account deletion and model registration/activation/retirement. A **failed** login is logged, not audited — an audit row would make that path slower than the unknown-email one and undo the timing equalisation. **Nothing that moves money is audited**: there is no `record_audit` call anywhere in `backend/app/marketplace/`, `backend/app/seller/` or `backend/app/community/`, so order creation, payment and listing creation leave no row. M5/M6 require this |
 | Account deletion and data export | Done | `backend/app/api/privacy.py`, `tests/test_privacy.py`. Deletion is a hard delete and requires the current password |
 | Per-purpose consent (scan, image history, research training) | In progress | `tests/test_core_api.py`, `tests/test_foundation.py`; image-history consent is enforced |
 | Skin scan with quality gate and persistence | In progress | `tests/test_core_api.py`, `tests/test_quality.py`. Returns **mock** results today |
@@ -47,18 +49,22 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 | Product catalog, ingredients, owned products | In progress | `tests/test_core_api.py` |
 | Deterministic routine output | In progress | `/api/v1/routine` and `frontend/app/routine/page.tsx` |
 | Product scanner (barcode + OCR) | Mock-only | `OCR_UNAVAILABLE` unless OCR libraries are installed |
-| Marketplace cart, checkout, orders | Mock-only | `MockPaymentProvider`; no real gateway. The pages exist and call real endpoints, but no money moves. `POST /checkout` returns 500 on a cart item whose product row is gone — a legacy-data hazard that cannot arise on a database created after the foreign-key fix |
-| Community posts, comments, reports | In progress | Basic routes; moderation tooling is Planned |
-| Notifications | In progress | Read-only list; no scheduler, no delivery adapters |
+| Marketplace cart, checkout, orders | Mock-only | `MockPaymentProvider`; no real gateway. The pages exist and call real endpoints, but no money moves. A cart item whose product is gone makes `POST /checkout` refuse with 409 and name the item rather than dropping it silently |
+| Community posts, comments, reports | In progress | Basic routes; moderation tooling is Planned. **There is no moderation write path at all** — no endpoint hides or removes a post and no report is ever closed, while posts default to `PUBLISHED` and are publicly readable. The `community_post` and `community_comment` rate-limit buckets are declared in `LIMITS` and never passed to `rate_limit_check`, so posting is unlimited today. M7 requires reporting, rate limits and a moderation queue *before* posting is enabled |
+| Notifications | In progress | Read-only list; no scheduler, no delivery adapters. Nothing creates a `Notification` outside the seed, there is no mark-as-read, and no endpoint writes `NotificationPreference` — so a user cannot opt out of anything |
 | Weather tips | Mock-only | Provider always returns "unavailable" |
 | AI skincare assistant | Planned | Explanation layer exists but no route calls it |
 | Seller onboarding, KYC, payouts | Planned | Only a minimal seller application exists |
 | Admin portal | In progress | Summary + read endpoints; approvals and moderation are Planned |
-| Bangla + English UI | Done | `frontend/i18n/{en,bn}.json` — 567 keys in each language. The key type is computed from `en.json`, so a typo in `t()` is a type error, and `frontend/scripts/check-i18n.mjs` fails the build on key or placeholder parity. **The Bangla is machine-translated and has not been reviewed by a human speaker** |
+| Bangla + English UI | Done | `frontend/i18n/{en,bn}.json` — 569 keys in each language. The key type is computed from `en.json`, so a typo in `t()` is a type error, and `frontend/scripts/check-i18n.mjs` fails the build on key or placeholder parity. **The Bangla is machine-translated and has not been reviewed by a human speaker** |
 | Design system | Done | `frontend/app/styles.css`, `frontend/components/ui.tsx` — blush pink, lavender and cream tokens, rounded cards, skeletons, empty and error states, mascot placeholder. `prefers-reduced-motion` and `prefers-contrast: more` are honoured and focus rings are visible |
 | Customer pages (onboarding, products, cart, checkout, orders, wishlist) | Done | 33 routes build. Every data-driven page renders loading, empty and error states from `frontend/components/ui.tsx` and `frontend/lib/useResource.ts` |
 | Skin result shows the not-a-medical-diagnosis notice | Done | Rendered by the `MedicalNotice` component from translated copy, not from the server's English-only `safety_notice`, so it cannot be missing and cannot be untranslated |
 | `/reviews` | Planned | An honest placeholder. Reviews are M4-7 and gated on a verified purchase, and there is no review table or endpoint yet |
+| Migrations match the models | Partial | `tests/test_migration_parity.py` (8 tests) compares a fresh `alembic upgrade head` against `Base.metadata` — tables, column names, types **including length**, nullability, primary keys, foreign keys including `ondelete`, and uniqueness. It cannot fail for a table built by `0001_initial` or `0003_marketplace_community`, because both call `Base.metadata.create_all` and so run the same code as the models. Three of the six revisions are written defensively because of that; rewriting them is TODO(M9). See `alembic/README` |
+| The API image can migrate its own database | Partial | `docker/backend.Dockerfile` copies `alembic.ini` and `alembic/` and its `CMD` runs `alembic upgrade head` before `uvicorn`. `manifests/` is deliberately not copied — only `ai/training/train.py` reads it. The image ships no torch, so a scan answers `MODEL_UNAVAILABLE` with `is_mock: false`; the intended shape is a separate `inference` image (TODO(M3)). **Docker was not available on the build machine, so neither `docker compose config` nor `docker build` was run** — the compose file was validated by parsing it with PyYAML and the image contents verified in a clean virtual environment holding exactly what the image installs |
+| Build context excludes checkpoints and datasets | Done | `.dockerignore` — without it `docker build .` sent 1.9 GB to the daemon (985 MB `training_data/`, 418 MB of smoke-run checkpoints, 358 MB `node_modules/`) and `COPY ai ./ai` would have baked those checkpoints into the image. Docker does not read `.gitignore`, and `ai/models/` is matched there by a `models/` pattern with no `.dockerignore` equivalent |
+| Container healthcheck detects a dead database | Done | The probe reads the `/api/v1/health/ready` **body**, because that endpoint answers `200` with `{"status": "degraded"}` when the database is unreachable. Verified against a live server: the new probe exits 0 with a migrated database and 1 with a dead one; a probe checking only `status == 200` exited **0** against the dead database |
 | Production deployment | Planned | See `docs/DEPLOYMENT.md` — **not production-ready** |
 
 **No feature in this table should be read as complete.** The measured audit lives in
@@ -331,11 +337,21 @@ alembic upgrade head
 python scripts/validate_manifests.py
 ```
 
-The implementation boundary is tracked in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md). Architecture, database, privacy, and AI notes are in `docs/`.
+The implementation boundary is tracked in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), which is organised Done / Partial / Mock-only / Not started and names the gap in each Partial row. Two of its findings are worth repeating here because they are easy to miss in the table above: **nothing that moves money is audited**, and **community posting is enabled while no moderation write path exists**. Architecture, database, privacy, and AI notes are in `docs/`.
 
 ## Docker
 
-`docker compose up --build` starts PostgreSQL and the backend. Docker is optional; SQLite is the simplest local fallback.
+`docker compose up --build` starts PostgreSQL and the backend, runs
+`alembic upgrade head` before serving, and waits for Postgres to accept
+connections first — `depends_on` alone only waits for the container to exist,
+which would fail the migration on a cold start.
+
+Docker is optional; SQLite is the simplest local fallback. Note that the image
+ships **no torch**, so scans answer `MODEL_UNAVAILABLE` unless `DEV_MOCK_AI=true`
+is set — and every mock result carries `is_mock=true` so the UI cannot present
+it as real. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the current
+limitations, including that this image has not been built on the machine it was
+written on.
 
 ## Future proprietary SkinSense data
 

@@ -3,10 +3,10 @@
 import { apiRequest } from "../../lib/api";
 import { useT } from "../../lib/i18n";
 import { useResource } from "../../lib/useResource";
+import { useUser } from "../../lib/user";
 import { WorkspaceNav } from "../../components/WorkspaceNav";
 import { Card, ErrorState, Loading } from "../../components/ui";
 
-type User = { email: string; roles: string[] };
 type Scan = {
   scan_id: string;
   status: string;
@@ -16,12 +16,12 @@ type Scan = {
 
 export default function DashboardPage() {
   const t = useT();
+  // The account comes from the shared provider, so this page and the nav above it
+  // make one `/auth/me` request between them rather than one each.
+  const { me } = useUser();
   const { data, error, loading, refresh } = useResource(async () => {
-    const [profile, history] = await Promise.all([
-      apiRequest<User>("/api/v1/auth/me"),
-      apiRequest<Scan[]>("/api/v1/skin/scans"),
-    ]);
-    return { profile, history };
+    const history = await apiRequest<Scan[]>("/api/v1/skin/scans");
+    return { history };
   }, []);
 
   return (
@@ -30,8 +30,8 @@ export default function DashboardPage() {
       <section className="hero">
         <p className="eyebrow">{t("dashboard.eyebrow")}</p>
         <h1>
-          {data?.profile
-            ? t("dashboard.greeting", { email: data.profile.email })
+          {me
+            ? t("dashboard.greeting", { email: me.email })
             : t("dashboard.loadingWorkspace")}
         </h1>
         <p className="lede">{t("dashboard.lede")}</p>

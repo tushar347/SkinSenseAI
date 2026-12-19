@@ -7,6 +7,7 @@ from uuid import uuid4
 from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
 from jose import JWTError, jwt
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from ai.inference.quality import assess_image_quality
 from ai.inference.service import predict
@@ -134,6 +135,20 @@ def _client_ip(request: Request | None) -> str | None:
 
 @router.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, request: Request, response: Response, db: DbSession):
+    """Create an account and sign it in.
+
+    A duplicate email is rejected by the **unique constraint**, not by a
+    read-then-write check. The check alone could not close the window: two
+    concurrent requests both read "no such email", both insert, and the loser
+    used to turn `IntegrityError` into a 500 for a request that had done
+    nothing wrong. The check is kept only as a fast path that avoids burning an
+    Argon2 hash on an address that is already taken; correctness comes from the
+    constraint.
+
+    The 409 is raised after `db.rollback()`, because a session that has hit an
+    `IntegrityError` cannot be used again until it is rolled back — the
+    subsequent `issue_tokens` would fail on the aborted transaction instead.
+    """
     rate_limit_check("auth_register", client_key(request))
     email = payload.email.lower()
     if db.scalar(select(User).where(User.email == email)):
@@ -141,7 +156,13 @@ def register(payload: RegisterRequest, request: Request, response: Response, db:
     user = User(email=email, password_hash=hash_password(payload.password))
     assign_role(db, user, "USER")
     db.add(user)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # Lost the race: another request inserted this email between the check
+        # above and this insert. That is a 409, not a server fault.
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account with this email already exists") from None
     db.add(Profile(user_id=user.id))
     db.commit()
     db.refresh(user)

@@ -59,11 +59,47 @@ def delete_cart_item(item_id: str, user: CurrentUser, db: DbSession):
 
 @router.post("/checkout")
 def checkout(user: CurrentUser, db: DbSession):
+    """Charge the cart and create the order.
+
+    A cart item can point at a product row that no longer exists. `CartItem.product_id`
+    cascades on delete and M1-6 turned `PRAGMA foreign_keys` on, so this cannot arise
+    on a database created after that fix — but a database that predates it, or any
+    write that bypasses the constraint, can still hold such a row. Before this was
+    handled, `products[item.product_id]` raised `KeyError` and the request answered
+    **500**, which told the caller nothing about what to do.
+
+    **The decision is to refuse with 409 and name the items, not to drop them.**
+    Dropping the item and checking out the rest would charge the caller for a basket
+    different from the one they reviewed, and it would do so silently — the total on
+    the confirmation screen would be lower than the total they approved, with no
+    explanation of where the difference went. Refusing costs the caller one extra
+    round trip and leaves them in control: `/cart` already shows such an item as
+    "Not available" with a remove button, so the fix is theirs to make.
+
+    The check is deliberately **before** `MockPaymentProvider().charge`. With a mock
+    provider the ordering costs nothing, but the day a real provider is wired a check
+    after the charge would have already taken the money.
+    """
     current = get_cart(user, db)
     items = db.scalars(select(CartItem).where(CartItem.cart_id == current.id)).all()
     if not items:
         raise HTTPException(status_code=400, detail="Cart is empty")
     products = {product.id: product for product in db.scalars(select(Product).where(Product.id.in_([item.product_id for item in items]))).all()}
+    missing = [item for item in items if item.product_id not in products]
+    if missing:
+        # The detail is a dict so the global handler can put the ids in `error.details`
+        # and the message in `error.message`. Both id lists are sent: `cart_item_ids`
+        # is what `DELETE /cart/items/{id}` needs, and `product_ids` is what the cart
+        # page displays for an item it cannot name. The server has no name for a
+        # product that does not exist, so an id is the most it can offer.
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Your cart contains products that are no longer available. Remove them to continue.",
+                "cart_item_ids": [item.id for item in missing],
+                "product_ids": [item.product_id for item in missing],
+            },
+        )
     total = sum((products[item.product_id].price or 0) * item.quantity for item in items)
     payment = MockPaymentProvider().charge(total)
     order = Order(user_id=user.id, status=payment.status, total=total)

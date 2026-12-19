@@ -247,3 +247,105 @@ def test_the_reason_is_length_limited(client, decision: str) -> None:
         json={"reason": "x" * 501},
     )
     assert response.status_code == 422
+
+
+# --- an applicant can read their own status ------------------------------------
+#
+# `GET /seller/profile` is gated on `SellerUser`, and the role is only granted on
+# approval, so a PENDING applicant used to be refused by the server and could
+# not read the status of the application they had just submitted. `GET
+# /seller/application` closes that. These tests pin both halves: it works for a
+# pending applicant, and it grants nothing beyond the caller's own row.
+
+
+def test_a_pending_applicant_can_read_their_own_status(client) -> None:
+    test_client, _ = client
+    applicant = _register(test_client, "pending-reader@example.com")
+    _apply(test_client, applicant, "Sample Shop")
+
+    response = test_client.get("/api/v1/seller/application", headers=applicant)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["applied"] is True
+    assert body["status"] == "PENDING"
+    assert body["business_name"] == "Sample Shop"
+
+
+def test_a_pending_applicant_is_still_refused_by_the_seller_profile(client) -> None:
+    """The role-gated route must keep refusing — that gate is not what was fixed."""
+    test_client, _ = client
+    applicant = _register(test_client, "still-refused@example.com")
+    _apply(test_client, applicant)
+    assert test_client.get("/api/v1/seller/profile", headers=applicant).status_code == 403
+
+
+def test_the_application_endpoint_needs_authentication(client) -> None:
+    """Requiring a session is what makes this safe; it is not a public read."""
+    test_client, _ = client
+    test_client.cookies.clear()
+    assert test_client.get("/api/v1/seller/application").status_code == 401
+
+
+def test_an_applicant_who_never_applied_gets_a_not_applied_answer(client) -> None:
+    test_client, _ = client
+    headers = _register(test_client, "never-applied@example.com")
+    body = test_client.get("/api/v1/seller/application", headers=headers).json()
+    assert body == {
+        "applied": False,
+        "status": "NOT_APPLIED",
+        "business_name": None,
+        "created_at": None,
+    }
+
+
+def test_the_application_endpoint_only_ever_returns_the_callers_own_row(client) -> None:
+    """Two applicants must never see each other's application."""
+    test_client, _ = client
+    first = _register(test_client, "own-row-a@example.com")
+    second = _register(test_client, "own-row-b@example.com")
+    _apply(test_client, first, "Shop A")
+    _apply(test_client, second, "Shop B")
+
+    assert (
+        test_client.get("/api/v1/seller/application", headers=first).json()["business_name"]
+        == "Shop A"
+    )
+    assert (
+        test_client.get("/api/v1/seller/application", headers=second).json()["business_name"]
+        == "Shop B"
+    )
+
+
+def test_an_approved_seller_reads_the_same_status_from_both_endpoints(client) -> None:
+    """`/application` is a superset of what `/profile` says about status.
+
+    Without this, a seller could see APPROVED on one page and PENDING on another.
+    """
+    test_client, _ = client
+    applicant = _register(test_client, "both-endpoints@example.com")
+    seller_id = _apply(test_client, applicant, "Sample Shop")["id"]
+    admin = _admin(client, "admin-both-endpoints@example.com")
+    assert (
+        test_client.post(
+            f"/api/v1/admin/sellers/{seller_id}/approve", headers=admin, json={}
+        ).status_code
+        == 200
+    )
+
+    from_profile = test_client.get("/api/v1/seller/profile", headers=applicant).json()
+    from_application = test_client.get("/api/v1/seller/application", headers=applicant).json()
+    assert from_profile["status"] == from_application["status"] == "APPROVED"
+    assert from_application["applied"] is True
+
+
+def test_the_application_endpoint_does_not_expose_other_sellers_fields(client) -> None:
+    """The response is an explicit allow-list, not the ORM object.
+
+    `seller_profile` returns the ORM row; this one must not, or a future column
+    added to `Seller` would leak to every applicant automatically.
+    """
+    test_client, _ = client
+    applicant = _register(test_client, "field-check@example.com")
+    _apply(test_client, applicant)
+    body = test_client.get("/api/v1/seller/application", headers=applicant).json()
+    assert set(body) == {"applied", "id", "business_name", "status", "created_at"}

@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "../../lib/api";
 import { useT } from "../../lib/i18n";
 import { useResource } from "../../lib/useResource";
+import { useUser } from "../../lib/user";
 import { WorkspaceNav } from "../../components/WorkspaceNav";
 import { Card, ErrorState, Loading } from "../../components/ui";
 
@@ -17,7 +18,6 @@ type SkinProfile = {
 };
 
 type Profile = { id: string; user_id: string; display_name: string | null };
-type Me = { email: string };
 type Consent = { id: string; consent_type: string; granted: boolean };
 
 const CONSENT_KEYS = {
@@ -33,19 +33,19 @@ const BUDGET = ["UNDER_1500", "1500_TO_4000", "ABOVE_4000", "ANY"];
 
 export default function ProfilePage() {
   const t = useT();
+  const { me } = useUser();
   const [message, setMessage] = useState("");
   const [tone, setTone] = useState<"ok" | "error">("ok");
   const [busy, setBusy] = useState(false);
   const [skin, setSkin] = useState<SkinProfile | null>(null);
 
   const { data, error, loading, refresh } = useResource(async () => {
-    const [skinProfile, consents, profile, me] = await Promise.all([
+    const [skinProfile, consents, profile] = await Promise.all([
       apiRequest<SkinProfile>("/api/v1/skin/profile"),
       apiRequest<Consent[]>("/api/v1/consents"),
       apiRequest<Profile>("/api/v1/profile"),
-      apiRequest<Me>("/api/v1/auth/me"),
     ]);
-    return { skinProfile, consents, profile, me };
+    return { skinProfile, consents, profile };
   }, []);
 
   useEffect(() => {
@@ -285,7 +285,7 @@ export default function ProfilePage() {
             </form>
             <div className="field section">
               <span className="faint">{t("profile.email")}</span>
-              <span>{data.me.email}</span>
+              <span>{me?.email ?? t("common.loading")}</span>
               <p className="field-hint">{t("profile.emailHelp")}</p>
             </div>
           </Card>

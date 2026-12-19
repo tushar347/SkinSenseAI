@@ -34,10 +34,11 @@ function taka(value: number): string {
  * where the join happens: the server would have to load a product row per item
  * to return names, and the page already has the catalog from `/api/v1/products`.
  *
- * It also means the cart shows only products that still exist. A product deleted
- * from the catalog leaves a cart row the server would still try to check out, so
- * this page shows it as unavailable rather than hiding it — hiding it would make
- * the total disagree with what checkout charges.
+ * A product deleted from the catalog leaves a cart row that checkout will refuse
+ * with a 409 rather than silently dropping — dropping it would charge for a basket
+ * different from the one reviewed here. So this page shows such an item as
+ * unavailable, with its remove button, and that is the fix the caller is expected
+ * to make before going to checkout.
  */
 export default function CartPage() {
   const t = useT();

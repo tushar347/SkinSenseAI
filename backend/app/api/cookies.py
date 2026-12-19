@@ -50,6 +50,22 @@ REFRESH_MAX_AGE = int(timedelta(days=14).total_seconds())
 # Methods that change state and therefore need a CSRF token.
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
+# (name, path, httponly, max_age) for every cookie this module owns.
+#
+# One table for setting *and* clearing, because a deletion header only replaces
+# the cookie whose name, domain and path match — the attributes have to agree
+# between the two functions or a "sign out" silently leaves the browser holding
+# the token it was told to drop. Keeping them here makes that agreement
+# structural rather than a comment nobody re-reads.
+#
+# `httponly` is false only for the CSRF cookie, which the frontend must read in
+# order to echo it in `X-CSRF-Token`.
+_AUTH_COOKIES = (
+    (ACCESS_COOKIE, "/", True, ACCESS_MAX_AGE),
+    (REFRESH_COOKIE, REFRESH_COOKIE_PATH, True, REFRESH_MAX_AGE),
+    (CSRF_COOKIE, "/", False, REFRESH_MAX_AGE),
+)
+
 
 def _secure() -> bool:
     """Only require HTTPS cookies outside development.
@@ -64,44 +80,39 @@ def set_auth_cookies(response: Response, access_token: str, refresh_token: str) 
     """Attach the auth cookies and return the CSRF token that was set."""
     csrf_token = token_urlsafe(32)
     secure = _secure()
-    response.set_cookie(
-        ACCESS_COOKIE,
-        access_token,
-        max_age=ACCESS_MAX_AGE,
-        httponly=True,
-        secure=secure,
-        samesite="lax",
-        path="/",
-    )
-    response.set_cookie(
-        REFRESH_COOKIE,
-        refresh_token,
-        max_age=REFRESH_MAX_AGE,
-        httponly=True,
-        secure=secure,
-        samesite="lax",
-        path=REFRESH_COOKIE_PATH,
-    )
-    # Readable by the frontend on purpose: it must echo this value in a header.
-    response.set_cookie(
-        CSRF_COOKIE,
-        csrf_token,
-        max_age=REFRESH_MAX_AGE,
-        httponly=False,
-        secure=secure,
-        samesite="lax",
-        path="/",
-    )
+    values = {ACCESS_COOKIE: access_token, REFRESH_COOKIE: refresh_token, CSRF_COOKIE: csrf_token}
+    for name, path, httponly, max_age in _AUTH_COOKIES:
+        response.set_cookie(
+            name,
+            values[name],
+            max_age=max_age,
+            httponly=httponly,
+            secure=secure,
+            samesite="lax",
+            path=path,
+        )
     return csrf_token
 
 
 def clear_auth_cookies(response: Response) -> None:
-    for name, path in (
-        (ACCESS_COOKIE, "/"),
-        (REFRESH_COOKIE, REFRESH_COOKIE_PATH),
-        (CSRF_COOKIE, "/"),
-    ):
-        response.delete_cookie(name, path=path)
+    """Tell the browser to drop every auth cookie.
+
+    The attributes are repeated rather than defaulted, and deliberately so:
+    `delete_cookie` replaces a cookie only when name, domain and path all match
+    the one being deleted, and `Secure`/`SameSite` are sent alongside so the
+    deletion is not refused by a browser that would not have accepted the
+    original. Defaulting them would make `clear_auth_cookies` a no-op for the
+    refresh cookie, whose path is not `/`.
+    """
+    secure = _secure()
+    for name, path, httponly, _max_age in _AUTH_COOKIES:
+        response.delete_cookie(
+            name,
+            path=path,
+            secure=secure,
+            httponly=httponly,
+            samesite="lax",
+        )
 
 
 def read_access_token(request: Request) -> str | None:

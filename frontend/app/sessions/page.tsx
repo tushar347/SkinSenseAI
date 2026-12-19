@@ -76,7 +76,10 @@ export default function SessionsPage() {
         { method: "DELETE" },
       );
       if (!keepCurrent) {
-        // Every session is gone, including this one, so the cookies are dead too.
+        // Every session is gone, including this one. The server has already sent
+        // the cookie-deletion headers — the access cookie is httpOnly, so nothing
+        // on this page could delete it — and this only navigates away from a page
+        // whose data is no longer reachable.
         redirectToLogin();
         return;
       }

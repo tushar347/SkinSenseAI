@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { I18nProvider } from "../lib/i18n";
+import { UserProvider } from "../lib/user";
 import { SkipLink } from "../components/SkipLink";
 import "./styles.css";
 
@@ -21,10 +22,15 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body>
         <I18nProvider>
-          <SkipLink />
-          <div id="main" tabIndex={-1}>
-            {children}
-          </div>
+          {/* One `/auth/me` per page load, shared by the nav and by any page that
+              needs the account. It is a cache, not a gate: every route still
+              checks the role server-side. */}
+          <UserProvider>
+            <SkipLink />
+            <div id="main" tabIndex={-1}>
+              {children}
+            </div>
+          </UserProvider>
         </I18nProvider>
       </body>
     </html>
