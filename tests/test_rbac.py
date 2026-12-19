@@ -69,6 +69,11 @@ AUTHENTICATED_ROUTES = {
     ("GET", "/api/v1/skin/scans"): "own scans",
     ("GET", "/api/v1/skin/scans/{scan_id}"): "own scan",
     ("DELETE", "/api/v1/skin/scans/{scan_id}"): "own scan",
+    # Reads only the bytes the caller uploaded; persists nothing and touches no
+    # other account, so there is no privileged capability here for a role to
+    # protect. It is gated on `SCAN_PROCESSING` consent instead, because it is
+    # processing a photo of the caller's skin.
+    ("POST", "/api/v1/skin/type"): "classifies a photo the caller uploaded; stores nothing",
     # Own product cabinet.
     ("GET", "/api/v1/my-products"): "own owned products",
     ("POST", "/api/v1/my-products"): "own owned products",

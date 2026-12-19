@@ -59,6 +59,28 @@ and metadata exist, `evaluation_status` is `EVALUATED`, the metadata classes mat
 temperature and abstains (`UNCERTAIN`) when the top score or top-2 margin is below
 threshold.
 
+**That refusing rule lives in one module now, `ai/inference/governance.py`, and
+both loaders read it.** Three call sites used to answer "may this artifact serve?"
+and each had its own copy: `TorchSkinPredictor._load`, `_artifact_gate_status` in
+the source resolver (which exists so `/health` can answer without importing torch),
+and — once M3.3 added a second capability — a third would have been needed. Three
+copies of a rule whose whole job is to refuse is how a rule stops refusing: one
+copy accepted `evaluation_status: None`, another accepted a metadata file that was
+not an object. It also closed a crash: `TorchSkinPredictor._load` parsed metadata
+inside a `try` that caught only `json.loads` failures and then called `.get(...)`
+on the result, so a metadata file containing a JSON **array** raised
+`AttributeError` out of `__init__` — a 500 where a refusal belonged.
+
+**Registry lookups are scoped by model name.** The registry holds more than one
+capability. An unscoped `status == "ACTIVE"` query ordered by `updated_at`
+returns whichever row was activated most recently, so activating a skin-type
+model would have made the condition predictor read that row, compare its five
+skin-type classes against the six condition classes in `config/class_map.json`,
+and resolve to `unavailable` — one capability silently switching the other off,
+and only once a real model could be activated, which is to say never here and
+therefore never in a test. `activate_model` already retired only same-named rows,
+so the registry was per-name everywhere except in the lookup.
+
 ### Model governance
 
 `ai/registry/register_model.py` inserts a `model_versions` row as `EXPERIMENTAL`.
@@ -90,7 +112,7 @@ entry, and a mock fallback flagged in the API response.
 |---|---|---|
 | M3.1 | Capture quality gate | **Shipped, with two lines deliberately not built.** Measures resolution, sharpness, lighting, clipping and flatness; every threshold measured against the 10,079 real SkinDisNet images. English and Bangla fix hints. **Face presence is not built** — SkinDisNet is body-skin close-ups, a frontal Haar cascade fires on 2.0% of a 400-image sample and every hit was a false positive on skin texture, so a "face must be present" rule would reject ~98% of the training distribution; a detector is also the near neighbour of the forbidden capability. **Occlusion and angle are not built** — both need facial landmarks. The old gate could never fire: `blur_score` measured a `FIND_EDGES` histogram against 8.0 and a flat grey image scored 127.75. |
 | M3.2 | Not-skin / OOD rejection | **Shipped for the cases that need no learned model.** `flatness` separates screenshots, documents and blank frames from photographs: real data maxes at 0.668, a screenshot measures 0.997. **Non-face is not built** (see M3.1). **Heavy filters are not built** — no classical signal separates a filtered photo from an unfiltered one at an honest threshold. **A skin-colour floor is deliberately not built, and the reason is measured**: a Chai–Ngan YCbCr box at a 5% floor rejects 11.4% of the real dataset, and the rejection rate by luminance quartile is 17/13/24/37, so the brightest quartile is rejected at more than twice the rate of the darkest. `skin_fraction` is measured, stored, reported, and gates nothing. |
-| M3.3 | Skin type classifier | Oily, dry, combination, normal, sensitive. Calibrated confidence and abstention ("not sure — answer the questionnaire"). |
+| M3.3 | Skin type classifier | **Mock-only, shipped.** Answers **four** classes — oily, dry, combination, normal — and not the five this table's roadmap line names: `SENSITIVE` is excluded because sensitivity is a history of reactions and a photograph shows none of it. The exclusion is structural rather than conventional — absent from the result's `Literal`, absent from `ANSWERABLE_CODES` (derived from that `Literal`, so the two cannot drift), and an artifact declaring it is **refused** rather than reinterpreted, because a five-output head cannot answer four classes and mapping its `SENSITIVE` logit onto nothing would silently renormalise the other four. `config/skin_type_map.json` keeps five codes because the onboarding questionnaire offers `SENSITIVE` and the labels live in one place. Calibrated confidence and abstention ("not sure — answer the questionnaire") with a top-score floor **and** a top-two margin — both placeholder numbers, since no model exists to calibrate against. **Nothing is persisted**: no row, no image, no audit row. |
 | M3.4 | Skin concern detector | Multi-label: acne, pigmentation/dark spots, redness, dark circles, wrinkles, pores, texture. Reuse SkinDisNet where suitable; document the class mapping. |
 | M3.5 | Skin tone + lighting estimator | Fitzpatrick-style, for fairness evaluation, shade-aware recommendations and lighting correction. Never presented as a judgement of the user. |
 | M3.6 | Ingredient OCR + parser | Image → text → normalized INCI list behind an OCR adapter. Knowledge base with function, irritancy, comedogenicity, conflicts, pregnancy/sensitivity flags, each with source and confidence. |

@@ -26,45 +26,32 @@ import json
 import threading
 from pathlib import Path
 
+from ai.inference.governance import artifact_refusal, registry_active_model
 from ai.inference.predictor import BaseSkinPredictor, MockSkinPredictor, TorchSkinPredictor
 from ai.inference.schemas import PredictionResult, UncertaintyConfig
 from backend.app.core.config import get_settings
 
 CLASS_MAP_PATH = Path("config/class_map.json")
 
+# The registry name this capability registers under. The lookup is scoped to it
+# because the registry holds more than one capability now, and an unscoped
+# `status == "ACTIVE"` query returns whichever row was activated most recently —
+# so activating an M3.3 skin-type model would have resolved *this* predictor
+# against a five-class skin-type map, found it did not match
+# `config/class_map.json`, and switched the condition classifier off.
+MODEL_NAME = "SkinDisNet classifier"
+
 _cache: dict[str, BaseSkinPredictor] = {}
 _cache_lock = threading.Lock()
 
 
 def _registry_active_model() -> dict | None:
-    """Return the ACTIVE registry model as a plain dict, or None.
+    """Return the ACTIVE registry model for this capability, as a plain dict.
 
     Any failure (no database, no table, no active row) resolves to None so that
     inference degrades instead of raising.
     """
-    try:
-        from sqlalchemy import select
-
-        from backend.app.db.models import ModelVersion
-        from backend.app.db.session import SessionLocal
-
-        with SessionLocal() as db:
-            model = db.scalar(
-                select(ModelVersion)
-                .where(ModelVersion.status == "ACTIVE")
-                .order_by(ModelVersion.updated_at.desc())
-            )
-            if model is None or not model.checkpoint_path:
-                return None
-            return {
-                "id": model.id,
-                "name": model.name,
-                "version": model.version,
-                "checkpoint_path": model.checkpoint_path,
-                "class_map": model.class_map or {},
-            }
-    except Exception:
-        return None
+    return registry_active_model(MODEL_NAME)
 
 
 def _class_map_keys() -> set[str]:
@@ -74,26 +61,15 @@ def _class_map_keys() -> set[str]:
 def _artifact_gate_status(metadata_path: Path) -> str | None:
     """Return why this artifact may not serve, or None when it may.
 
-    The same two checks `TorchSkinPredictor._load` makes, read without loading
-    torch. `resolve_model_source` feeds `/health`, which reports `model_loaded`
-    for a `registry` or `env` source — so a source the loader will refuse must
-    not resolve to one of those, or the health endpoint claims a real model is
+    The same checks `TorchSkinPredictor._load` makes, read without loading torch
+    — both now come from `ai/inference/governance.py`, so the loader and the
+    health endpoint cannot disagree about whether an artifact may serve.
+    `resolve_model_source` feeds `/health`, which reports `model_loaded` for a
+    `registry` or `env` source — so a source the loader will refuse must not
+    resolve to one of those, or the health endpoint claims a real model is
     serving while every scan answers `MODEL_UNAVAILABLE`.
     """
-    try:
-        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        return f"Model metadata could not be read: {exc}"
-    if not isinstance(metadata, dict):
-        return "Model metadata is not a JSON object."
-    if metadata.get("evaluation_status") != "EVALUATED":
-        return "The model artifact has not completed evaluation."
-    from ai.evaluation.gate import evaluate as evaluate_gate
-
-    decision = evaluate_gate(metadata.get("metrics"))
-    if not decision.passed:
-        return "The model artifact does not pass the release gate: " + "; ".join(decision.reasons)
-    return None
+    return artifact_refusal(metadata_path)
 
 
 def resolve_model_source() -> dict:

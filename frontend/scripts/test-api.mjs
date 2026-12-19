@@ -582,6 +582,153 @@ await test("every hint key this module can return exists in both dictionaries", 
   }
 });
 
+/* --- what a skin-type answer is allowed to render --------------------------- */
+
+/**
+ * The second capability's version of the branch above, and it needs its own
+ * module because it has a second rule the scan report does not: an abstention
+ * must not render a class.
+ *
+ * These run against the branch rather than a rendered page for the same reason
+ * the scan cases do — this repository has no component test runner, and
+ * `scripts/test-api.mjs` cannot reach JSX.
+ */
+const { skinTypeLineKey, showsNoModelBadge: showsNoSkinTypeModelBadge, renderableSkinType } =
+  await import("../lib/skinTypeResult.ts");
+
+await test("a mock skin-type answer shows the mock line", () => {
+  assert.equal(skinTypeLineKey("mock"), "skinType.mockResult");
+  assert.equal(showsNoSkinTypeModelBadge("mock"), false);
+});
+
+await test("a model skin-type answer shows the approved-model line", () => {
+  assert.equal(skinTypeLineKey("model"), "skinType.realResult");
+  assert.equal(showsNoSkinTypeModelBadge("model"), false);
+});
+
+await test("a skin-type answer no model produced never shows the approved line", () => {
+  assert.equal(skinTypeLineKey("none"), "skinType.noModelRan");
+  assert.equal(showsNoSkinTypeModelBadge("none"), true);
+});
+
+await test("an unrecognised skin-type source falls back to the honest line", () => {
+  for (const value of ["", "MODEL", "modeled", "None", undefined, null, 0]) {
+    assert.equal(
+      skinTypeLineKey(value),
+      "skinType.noModelRan",
+      `${String(value)} must not be presented as a real result`,
+    );
+    assert.equal(showsNoSkinTypeModelBadge(value), true);
+  }
+});
+
+await test("only a SUCCESS may render a class", () => {
+  for (const code of ["OILY", "DRY", "COMBINATION", "NORMAL"]) {
+    assert.equal(renderableSkinType("SUCCESS", code), code);
+  }
+});
+
+await test("an abstention renders no class even if one arrived", () => {
+  // The abstention message tells the reader to answer the questionnaire. A label
+  // beside that sentence would say the opposite, and `?? "Oily"` is the most
+  // natural way for a page to introduce one.
+  for (const status of [
+    "UNCERTAIN",
+    "MODEL_UNAVAILABLE",
+    "PROCESSING_ERROR",
+    "QUALITY_REJECTED",
+  ]) {
+    assert.equal(
+      renderableSkinType(status, "OILY"),
+      null,
+      `${status} must not render a class`,
+    );
+  }
+});
+
+await test("SENSITIVE can never be rendered", () => {
+  // Sensitivity is a history of reactions and a photograph shows none of it.
+  // The server cannot emit the code; this refuses it anyway, so a future server
+  // change cannot put the word on screen through this path.
+  assert.equal(renderableSkinType("SUCCESS", "SENSITIVE"), null);
+});
+
+await test("an unrecognised or inherited code renders no class", () => {
+  for (const value of [
+    "",
+    "oily",
+    "Oily",
+    "NORMAL ",
+    "constructor",
+    "toString",
+    "__proto__",
+    undefined,
+    null,
+    0,
+  ]) {
+    assert.equal(
+      renderableSkinType("SUCCESS", value),
+      null,
+      `${String(value)} must not be rendered as a skin type`,
+    );
+  }
+});
+
+await test("every skin-type line key this module can return exists in both dictionaries", () => {
+  // The gap the i18n guard cannot close: it verifies literal `t("section.key")`
+  // calls, and these keys arrive through a function, so it never sees them.
+  const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+  const bn = JSON.parse(readFileSync(new URL("../i18n/bn.json", import.meta.url), "utf8"));
+
+  const reachable = new Set([
+    skinTypeLineKey("model"),
+    skinTypeLineKey("mock"),
+    skinTypeLineKey("none"),
+    skinTypeLineKey("an unrecognised source"),
+  ]);
+
+  for (const key of reachable) {
+    const [section, name] = key.split(".");
+    for (const [label, dictionary] of [["en.json", en], ["bn.json", bn]]) {
+      const text = dictionary[section]?.[name];
+      assert.equal(
+        typeof text,
+        "string",
+        `${label} has no text for ${key}, which skinTypeLineKey can return`,
+      );
+      assert.notEqual(text.trim(), "", `${label}: ${key} is empty`);
+    }
+  }
+});
+
+await test("a badge never carries a sentence that would overflow a narrow phone", () => {
+  // `.badge` sets `white-space: nowrap` in `app/styles.css`, so a badge holding a
+  // sentence cannot wrap — it pushes past the viewport on a 360px screen. The
+  // badge beside a skin-type answer is therefore a short label, and the full
+  // sentence stays in the model card where it has room.
+  //
+  // Only the badge is checked, not every key: the bound is what `.badge`'s
+  // `nowrap` can hold, and the other keys are body copy that wraps normally.
+  const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+  const bn = JSON.parse(readFileSync(new URL("../i18n/bn.json", import.meta.url), "utf8"));
+
+  for (const [label, dictionary] of [["en.json", en], ["bn.json", bn]]) {
+    const text = dictionary.skinType?.noModelBadge;
+    assert.equal(typeof text, "string", `${label} has no skinType.noModelBadge`);
+    assert.ok(
+      text.length <= 24,
+      `${label}: skinType.noModelBadge is ${text.length} characters — a badge cannot wrap`,
+    );
+  }
+  // The sentence is still there, so shortening the badge lost no information.
+  for (const [label, dictionary] of [["en.json", en], ["bn.json", bn]]) {
+    assert.ok(
+      dictionary.skinType?.noModelRan?.length > 24,
+      `${label}: the full sentence must stay in the model card`,
+    );
+  }
+});
+
 /* --- report ----------------------------------------------------------------- */
 
 for (const { name, reason } of failures) {

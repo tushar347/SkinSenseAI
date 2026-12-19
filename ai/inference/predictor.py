@@ -2,7 +2,7 @@ import json
 from abc import ABC, abstractmethod
 from pathlib import Path
 
-from ai.evaluation.gate import evaluate as evaluate_gate
+from ai.inference.governance import read_metadata
 from ai.inference.preprocessing import build_eval_transform
 from ai.inference.schemas import PredictionResult, UncertaintyConfig
 
@@ -46,23 +46,17 @@ class TorchSkinPredictor(BaseSkinPredictor):
         # must not depend on the research dependencies being installed, and a
         # checkpoint that is not allowed to serve should say so rather than
         # failing on `No module named 'torch'`.
-        try:
-            metadata = json.loads(self.metadata_path.read_text(encoding="utf-8"))
-        except Exception as exc:
-            self._load_error = f"Model metadata could not be read: {exc}"
-            return
-        # `None` used to be accepted here, so a metadata file that omitted the
-        # key entirely loaded as though it had been evaluated — the one case in
-        # which the artifact has certainly not been.
-        if metadata.get("evaluation_status") != "EVALUATED":
-            self._load_error = "The model artifact has not completed evaluation."
-            return
-        # The artifact's own metrics must clear the release gate. Activation
-        # enforces this as well, but a checkpoint served through AI_MODEL_PATH
-        # never passes through that route and would answer `is_mock: false`.
-        decision = evaluate_gate(metadata.get("metrics"))
-        if not decision.passed:
-            self._load_error = "The model artifact does not pass the release gate: " + "; ".join(decision.reasons)
+        #
+        # They are `ai/inference/governance.py`, shared with the M3.3 skin-type
+        # loader, because two copies of a rule whose job is to refuse is how a
+        # rule stops refusing. That module also closes a crash this loader used
+        # to have: metadata was parsed inside a `try` that caught only JSON
+        # errors, and `metadata.get(...)` then ran on whatever came back — so a
+        # metadata file containing a JSON array raised `AttributeError` out of
+        # `__init__` and the caller got a 500 instead of a refusal.
+        metadata, refusal = read_metadata(self.metadata_path)
+        if refusal is not None or metadata is None:
+            self._load_error = refusal or "Model metadata could not be read."
             return
 
         try:
