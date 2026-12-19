@@ -549,7 +549,6 @@
     "statusRejected": "Not approved",
     "statusNotApplied": "Not applied yet",
     "applyLede": "An administrator reviews every application. Until it is approved you can browse and buy like any customer, but you cannot list products.",
-    "statusUnreadable": "This account does not hold the seller role yet, so the application status cannot be read. If you have already applied, an administrator still has to approve it; applying again will say so.",
     "pendingBody": "Your application is waiting for review. Listing products is refused until an administrator approves it.",
     "listings": "{count} listing(s). The tools to manage them arrive with the seller portal; this page is the entry point, not the workspace.",
     "loadFailed": "Your seller details could not be loaded.",

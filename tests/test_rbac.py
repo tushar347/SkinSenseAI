@@ -39,6 +39,81 @@ PUBLIC_ROUTES = {
     ("POST", "/api/v1/auth/reset-password"): "reset by emailed token",
 }
 
+# Routes that require a session but no particular role.
+#
+# This class was previously invisible to every check in this file: such a route
+# is not in the public set, and it is not in `PRIVILEGED`, so nothing asserted
+# anything about it. `GET /api/v1/seller/application` was added into exactly
+# that blind spot — it must be authenticated, and it must not be role-gated,
+# because a PENDING applicant has no seller role yet. Declaring the set turns
+# the next addition into a reviewed decision instead of a silent one.
+#
+# The property every entry must have: the route reads or writes **only the
+# caller's own** rows, or is a capability any signed-in account may exercise.
+# Anything that can touch another user's data, or that changes a role, money or
+# an approval, belongs in a role-gated route instead.
+AUTHENTICATED_ROUTES = {
+    # Own account and profile.
+    ("GET", "/api/v1/auth/me"): "own account",
+    ("GET", "/api/v1/users/me"): "own account",
+    ("PATCH", "/api/v1/users/me"): "own account",
+    ("GET", "/api/v1/profile"): "own profile",
+    ("PATCH", "/api/v1/profile"): "own profile",
+    ("GET", "/api/v1/skin/profile"): "own skin profile",
+    ("PUT", "/api/v1/skin/profile"): "own skin profile",
+    # Own consent records; consent is per purpose and per user.
+    ("GET", "/api/v1/consents"): "own consents",
+    ("PUT", "/api/v1/consents/{consent_type}"): "own consents",
+    # Own scans.
+    ("POST", "/api/v1/skin/scan"): "creates a scan for the caller",
+    ("GET", "/api/v1/skin/scans"): "own scans",
+    ("GET", "/api/v1/skin/scans/{scan_id}"): "own scan",
+    ("DELETE", "/api/v1/skin/scans/{scan_id}"): "own scan",
+    # Own product cabinet.
+    ("GET", "/api/v1/my-products"): "own owned products",
+    ("POST", "/api/v1/my-products"): "own owned products",
+    ("DELETE", "/api/v1/my-products/{owned_id}"): "own owned products",
+    # Derived from the caller's own profile and cabinet.
+    ("GET", "/api/v1/routine"): "own routine",
+    ("POST", "/api/v1/scanner/inspect"): "inspects a photo the caller uploaded",
+    # Own cart and orders.
+    ("GET", "/api/v1/marketplace/cart"): "own cart",
+    ("POST", "/api/v1/marketplace/cart/items"): "own cart",
+    ("DELETE", "/api/v1/marketplace/cart/items/{item_id}"): "own cart",
+    ("POST", "/api/v1/marketplace/checkout"): "own cart",
+    ("GET", "/api/v1/marketplace/orders"): "own orders",
+    # Posting is open to any signed-in account; moderation is role-gated.
+    ("POST", "/api/v1/community/posts"): "posting is open to signed-in accounts",
+    ("POST", "/api/v1/community/posts/{post_id}/comments"): "commenting is open to signed-in accounts",
+    ("POST", "/api/v1/community/posts/{post_id}/reports"): "anyone may report a post",
+    # Own notifications.
+    ("GET", "/api/v1/notifications"): "own notifications",
+    ("GET", "/api/v1/notifications/preferences"): "own notification preferences",
+    # Seller application: readable by the applicant, who has no seller role yet.
+    ("GET", "/api/v1/seller/application"): "own application; the role arrives only on approval",
+    ("POST", "/api/v1/seller/apply"): "any account may apply to become a seller",
+    # Own data rights.
+    ("GET", "/api/v1/account/export"): "own data export",
+    ("DELETE", "/api/v1/account"): "own account deletion",
+    # Own sessions.
+    ("GET", "/api/v1/sessions"): "own sessions",
+    ("DELETE", "/api/v1/sessions/{session_id}"): "own sessions",
+    ("DELETE", "/api/v1/sessions"): "own sessions",
+    # Own second factor. Enabling is role-gated; disabling and regenerating are
+    # deliberately not, so a demoted seller is never stranded with a credential
+    # they cannot remove.
+    ("GET", "/api/v1/two-factor/status"): "own second factor",
+    ("POST", "/api/v1/two-factor/disable"): "own second factor; not role-gated so a demoted seller is not stranded",
+    ("POST", "/api/v1/two-factor/recovery-codes"): "own second factor",
+    # Own contact verification.
+    ("GET", "/api/v1/verification/status"): "own verification state",
+    ("POST", "/api/v1/verification/email/send"): "own address only; takes no address from the body",
+    ("POST", "/api/v1/verification/phone/send"): "own number only",
+    ("POST", "/api/v1/verification/confirm"): "own verification code",
+    # Regional, not per-user data.
+    ("GET", "/api/v1/weather"): "regional weather, not user data",
+}
+
 # A concrete value for every path parameter, so the route matches before any 404.
 # A parameter missing from this map leaves the placeholder in the path, the route
 # does not match, and the refusal test would see a 404 — which is why adding a
@@ -101,6 +176,34 @@ def test_public_route_set_is_exactly_as_declared() -> None:
         "with a reason, or gate it.\n"
         f"undeclared: {sorted(found - set(PUBLIC_ROUTES))}\n"
         f"declared but gone: {sorted(set(PUBLIC_ROUTES) - found)}"
+    )
+
+
+def test_authenticated_but_not_role_gated_routes_are_declared() -> None:
+    """Every route that needs a session but no particular role must be listed.
+
+    This is the gap `PUBLIC_ROUTES` cannot see. A route that only requires
+    authentication is invisible to both existing checks: it is not in the public
+    set, and it is not in `PRIVILEGED`, so nothing asserts anything about it.
+    `GET /api/v1/seller/application` was added exactly there — it must be
+    authenticated, and it must not be role-gated, because a PENDING applicant
+    has no seller role yet.
+
+    Declaring the set makes the next such route a deliberate decision rather
+    than a silent one: adding a route to this class fails here until it is
+    listed with a reason.
+    """
+    found = {
+        (method, route.path)
+        for method, route in _routes()
+        if not required_roles_for(route.dependant)
+        and requires_authentication(route.dependant)
+    }
+    assert found == set(AUTHENTICATED_ROUTES), (
+        "The authenticated-but-not-role-gated surface changed. Add the route to "
+        "AUTHENTICATED_ROUTES with a reason, or gate it with a role.\n"
+        f"undeclared: {sorted(found - set(AUTHENTICATED_ROUTES))}\n"
+        f"declared but gone: {sorted(set(AUTHENTICATED_ROUTES) - found)}"
     )
 
 

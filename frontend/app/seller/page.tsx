@@ -13,10 +13,12 @@ import {
   MascotTip,
 } from "../../components/ui";
 
-type Seller = {
+type Application = {
+  applied: boolean;
   id?: string;
-  business_name?: string;
-  status?: string;
+  business_name: string | null;
+  status: string;
+  created_at: string | null;
 };
 
 /** What the seller portal will eventually own; listed so the page says what is missing. */
@@ -41,6 +43,12 @@ const STATUS_KEY: Record<string, "seller.statusApproved" | "seller.statusPending
  * product CRUD, fulfilment, payouts, analytics — is M5. What is here is what
  * exists on the backend today: an application, its status, and the listings an
  * approved seller already has.
+ *
+ * The status comes from `GET /seller/application`, which any signed-in account
+ * may call, rather than from `GET /seller/profile`, which needs the seller
+ * role. The role is granted on approval, so `/profile` used to refuse the very
+ * person who had just applied — the page that asks them to wait could not say
+ * what it was waiting for.
  */
 export default function SellerPage() {
   const t = useT();
@@ -49,32 +57,20 @@ export default function SellerPage() {
   const [busy, setBusy] = useState(false);
 
   const { data, error: loadError, loading, refresh } = useResource(async () => {
-    try {
-      const profile = await apiRequest<Seller>("/api/v1/seller/profile");
-      // Listings are role-gated too, so an approved seller is the only account
-      // that reaches this call.
-      const listings =
-        profile.status === "APPROVED"
-          ? await apiRequest<Listing[]>("/api/v1/seller/products")
-          : [];
-      return { profile, listings, readable: true };
-    } catch (reason) {
-      // `GET /seller/profile` requires the seller role, and the role is only
-      // granted on approval. So a customer who has applied and is still PENDING
-      // is refused by the server and cannot read their own application status.
-      // That is a gap in the backend, not a page error, and showing a red panel
-      // would make the page look broken to the very person who just applied.
-      // The page says so in words instead, and `POST /seller/apply` still
-      // answers 409 for a second application, which is what the form surfaces.
-      if (reason instanceof ApiError && reason.status === 403) {
-        return { profile: null, listings: [], readable: false };
-      }
-      throw reason;
-    }
+    const application = await apiRequest<Application>("/api/v1/seller/application");
+    // Listings are role-gated, so only an approved seller reaches this call.
+    // A 403 here would mean the application says APPROVED while the role says
+    // otherwise, which is a real inconsistency and is left to surface as an
+    // error rather than being swallowed.
+    const listings =
+      application.status === "APPROVED"
+        ? await apiRequest<Listing[]>("/api/v1/seller/products")
+        : [];
+    return { application, listings };
   }, []);
 
-  const seller = data?.profile;
-  const applied = Boolean(seller?.id);
+  const application = data?.application;
+  const applied = Boolean(application?.applied);
 
   async function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -131,12 +127,6 @@ export default function SellerPage() {
         </p>
       )}
 
-      {data && !data.readable && (
-        <p className="notice notice-warn section">
-          {t("seller.statusUnreadable")}
-        </p>
-      )}
-
       {data && !applied && (
         <Card tone="blush" className="section">
           <h2>{t("seller.applyButton")}</h2>
@@ -162,16 +152,16 @@ export default function SellerPage() {
       {data && applied && (
         <Card className="section stack-tight">
           <div className="row-between">
-            <h2>{seller?.business_name}</h2>
-            <Badge tone={STATUS_TONE[seller?.status ?? ""] ?? "default"}>
-              {t(STATUS_KEY[seller?.status ?? ""] ?? "seller.statusNotApplied")}
+            <h2>{application?.business_name}</h2>
+            <Badge tone={STATUS_TONE[application?.status ?? ""] ?? "default"}>
+              {t(STATUS_KEY[application?.status ?? ""] ?? "seller.statusNotApplied")}
             </Badge>
           </div>
           <p className="muted">
             {t("seller.statusLabel")}:{" "}
-            {t(STATUS_KEY[seller?.status ?? ""] ?? "seller.statusNotApplied")}
+            {t(STATUS_KEY[application?.status ?? ""] ?? "seller.statusNotApplied")}
           </p>
-          {seller?.status === "APPROVED" ? (
+          {application?.status === "APPROVED" ? (
             <p className="muted">
               {t("seller.listings", { count: data.listings.length })}
             </p>
