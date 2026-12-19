@@ -1,177 +1,971 @@
+/* SkinSense design system — M2-1.
+ *
+ * Rewritten in place. Every selector that existed before is still here, because
+ * 26 routes already depend on them; the palette and the type scale behind those
+ * names changed, the names did not. That is why `--green` still exists and is no
+ * longer green: renaming the token would have meant touching every page at once,
+ * and a half-migrated stylesheet is worse than a documented alias.
+ *
+ * Mobile-first: the base rules are the phone layout, and the `min-width` blocks
+ * add the desktop one. The previous file did the opposite, which meant the
+ * desktop rules were the ones that had to be undone on a phone.
+ */
+
+/* --- Tokens ---------------------------------------------------------------- */
+
 :root {
-  --green: #2e5d4b;
-  --ink: #20332d;
-  --cream: #f7f1e8;
-  --blush: #efd8d2;
-  --line: #d9d1c6;
+  color-scheme: light;
+
+  /* Surfaces. Cream is the page, blush and lavender are the cards. */
+  --cream: #fffaf6;
+  --surface: #ffffff;
+  --blush: #fde8ee;
+  --blush-strong: #f7c6d6;
+  --lavender: #ece6fb;
+  --lavender-strong: #cbbcf2;
+  --line: #eadfe6;
+  --line-strong: #d9c7d4;
+
+  /* Text. `--ink` is the body colour; everything else is a step down. */
+  --ink: #2b2233;
+  --ink-soft: #6b5b76;
+  --ink-faint: #8f8199;
+
+  /* Accent. A deep rose rather than the pastel pink: blush is a surface, and
+   * white text on blush is about 1.5:1. This is 4.9:1 on cream, so a button
+   * stays readable. */
+  --accent: #b0497f;
+  --accent-strong: #8f3a66;
+  --accent-wash: #fbeef4;
+
+  /* Feedback. Each is dark enough to carry white text. */
+  --ok: #2f6b4f;
+  --ok-wash: #e8f4ee;
+  --warn: #8a5a00;
+  --warn-wash: #fdf3e0;
+  --danger: #a3262f;
+  --danger-wash: #fdecec;
+
+  /* `green` was the old accent name and is still referenced by existing pages.
+   * It now points at the rose accent; treat it as deprecated and use `--accent`. */
+  --green: var(--accent);
+
+  --radius-sm: 10px;
+  --radius: 18px;
+  --radius-lg: 26px;
+  --radius-pill: 999px;
+
+  /* Soft, low-contrast shadows. Two layers: a tight one for definition and a
+   * wide one for lift. A single hard shadow reads as a border, not as depth. */
+  --shadow-sm: 0 1px 2px rgb(43 34 51 / 6%), 0 6px 16px rgb(43 34 51 / 5%);
+  --shadow: 0 2px 4px rgb(43 34 51 / 5%), 0 14px 34px rgb(43 34 51 / 8%);
+  --shadow-lg: 0 4px 8px rgb(43 34 51 / 6%), 0 26px 60px rgb(43 34 51 / 12%);
+
+  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  /* The Bangla fallbacks come before the generic `sans-serif` so that a device
+   * with a Bengali font installed uses it instead of whatever the browser picks
+   * for an unmatched script. No webfont is downloaded: that would be a
+   * third-party request on every page load, for a script the device can usually
+   * already render. Windows ships Nirmala UI, macOS Kohinoor Bangla, most Linux
+   * distros Noto Sans Bengali. */
+  --font-ui:
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    "Nirmala UI", "Kohinoor Bangla", "Noto Sans Bengali", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Courier New", monospace;
+
+  --step: 1.6rem;
+  --tap: 44px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
+
 * {
   box-sizing: border-box;
 }
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   background: var(--cream);
   color: var(--ink);
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.6;
+  /* Two very wide radial washes. They are decoration only, so they must never
+   * sit under text at full strength — hence the low alpha and the fixed
+   * attachment, which stops them repainting on scroll. */
+  background-image:
+    radial-gradient(1100px 620px at 12% -8%, var(--blush) 0%, transparent 60%),
+    radial-gradient(900px 560px at 96% 4%, var(--lavender) 0%, transparent 58%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
 }
+
+/* --- Typography ------------------------------------------------------------ */
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  line-height: 1.15;
+  margin: 0 0 0.5em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(2rem, 6vw, 2.9rem);
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-size: clamp(1.45rem, 3.6vw, 1.9rem);
+}
+
+h3 {
+  font-size: 1.2rem;
+}
+
+p {
+  margin: 0 0 1em;
+}
+
+p:last-child {
+  margin-bottom: 0;
+}
+
+.muted {
+  color: var(--ink-soft);
+}
+
+.faint {
+  color: var(--ink-faint);
+  font-size: 0.9rem;
+}
+
+.eyebrow {
+  margin: 0 0 10px;
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+
+.lede {
+  max-width: 58ch;
+  font-size: 1.1rem;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+/* --- Layout ---------------------------------------------------------------- */
+
 .shell {
-  max-width: 1100px;
-  margin: auto;
-  padding: 28px 6vw 72px;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 20px 18px 72px;
 }
+
+/* The skip-link target is a wrapper around the whole page, so it must not
+ * change layout. `tabIndex={-1}` is what lets the link move focus here without
+ * putting the wrapper into the tab order. */
+#main {
+  outline: none;
+}
+
+.stack {
+  display: grid;
+  gap: var(--step);
+}
+
+.stack-tight {
+  display: grid;
+  gap: 10px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.row-between {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.section {
+  margin-top: 40px;
+}
+
+.grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr;
+}
+
+/* --- Skip link and focus --------------------------------------------------- */
+
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 50;
+  padding: 12px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: #fff;
+  text-decoration: none;
+  transition: top 0.18s var(--ease);
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- Navigation ------------------------------------------------------------ */
+
 .nav {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 20px;
+  gap: 12px 20px;
   align-items: center;
-  color: var(--green);
-  font:
-    14px Arial,
-    sans-serif;
-  letter-spacing: 0.04em;
+  padding: 6px 0 22px;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
 }
+
 .nav strong {
-  font-size: 19px;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 400;
   letter-spacing: 0;
+  color: var(--ink);
 }
+
+.nav a {
+  padding: 8px 12px;
+  border-radius: var(--radius-pill);
+  text-decoration: none;
+  transition: background 0.18s var(--ease), color 0.18s var(--ease);
+}
+
+.nav a:hover {
+  background: var(--accent-wash);
+  color: var(--accent-strong);
+}
+
 .nav-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 18px;
+  gap: 4px;
   align-items: center;
 }
+
+/* The brand is a link, so it must not pick up the pill hover of a nav item. */
+.nav a.brand {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  padding: 0;
+  text-decoration: none;
+}
+
+.nav a.brand:hover {
+  background: transparent;
+}
+
+.nav-end {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* The link list lives inside a <details>, which is collapsed on a phone and
+ * open on a desktop. A <details> that is open by default on a wide screen and
+ * closed on a narrow one is a pure-CSS question, so it needs no JavaScript and
+ * no state to get out of step with the DOM. */
+.nav-menu {
+  order: 3;
+  flex-basis: 100%;
+}
+
+.nav-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 8px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.nav-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.nav-menu > summary::after {
+  content: "▾";
+  margin-left: 8px;
+  color: var(--accent);
+  transition: transform 0.18s var(--ease);
+}
+
+.nav-menu[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.nav-menu[open] > summary {
+  border-color: var(--accent);
+}
+
+.nav-menu > .nav-links {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.nav-menu > .nav-links a {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+}
+
+@media (min-width: 980px) {
+  /* Wide enough to show every link, so the disclosure stops being a disclosure:
+   * the summary is hidden and the list is laid out inline and always visible. */
+  .nav-menu {
+    order: 0;
+    flex-basis: auto;
+  }
+
+  .nav-menu > summary {
+    display: none;
+  }
+
+  .nav-menu > .nav-links {
+    display: flex;
+    margin-top: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .nav-menu > .nav-links a {
+    padding: 8px 12px;
+    border-radius: var(--radius-pill);
+  }
+}
+
+/* --- Hero ------------------------------------------------------------------ */
+
 .hero {
-  padding: 16vh 0 12vh;
+  padding: 28px 0 24px;
   max-width: 760px;
 }
-.eyebrow {
-  color: var(--green);
-  font:
-    12px Arial,
-    sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.13em;
+
+.hero h1 {
+  font-size: clamp(2.3rem, 8vw, 4.2rem);
+  line-height: 1.02;
+  margin: 0 0 20px;
 }
-h1 {
-  font-size: clamp(3rem, 7vw, 6.5rem);
-  line-height: 0.94;
-  font-weight: 400;
-  margin: 22px 0;
+
+.check {
+  max-width: 720px;
 }
-.lede {
-  max-width: 560px;
-  font-size: 1.2rem;
-  line-height: 1.55;
+
+.check h1 {
+  font-size: clamp(2rem, 7vw, 3.2rem);
 }
+
+/* --- Links and buttons ----------------------------------------------------- */
+
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: var(--accent-strong);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 34px;
+  margin-top: 28px;
 }
-a,
-button {
-  color: inherit;
-}
+
 .primary,
-.secondary {
-  display: inline-block;
-  padding: 13px 18px;
-  border-radius: 2px;
+.secondary,
+.ghost,
+.danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 12px 20px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  font-weight: 600;
   text-decoration: none;
-  font:
-    14px Arial,
-    sans-serif;
   cursor: pointer;
+  transition:
+    transform 0.16s var(--ease),
+    box-shadow 0.16s var(--ease),
+    background 0.16s var(--ease),
+    border-color 0.16s var(--ease),
+    color 0.16s var(--ease);
 }
+
 .primary {
-  background: var(--green);
-  color: white;
-  border: 1px solid var(--green);
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+  box-shadow: var(--shadow-sm);
 }
+
+.primary:hover {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #fff;
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+
 .secondary {
-  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line-strong);
 }
+
+.secondary:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  transform: translateY(-1px);
+}
+
+.ghost {
+  background: transparent;
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.ghost:hover {
+  background: var(--accent-wash);
+  color: var(--accent-strong);
+}
+
+.danger {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+}
+
+.danger:hover {
+  filter: brightness(0.92);
+  color: #fff;
+}
+
+button.secondary {
+  background: var(--surface);
+}
+
+.primary:active,
+.secondary:active,
+.ghost:active,
+.danger:active {
+  transform: translateY(0);
+}
+
+.primary:disabled,
+.secondary:disabled,
+.ghost:disabled,
+.danger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.btn-small {
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 0.86rem;
+}
+
+.btn-block {
+  width: 100%;
+}
+
+/* --- Cards ----------------------------------------------------------------- */
+
+.card {
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.card-blush {
+  background: var(--blush);
+  border-color: var(--blush-strong);
+}
+
+.card-lavender {
+  background: var(--lavender);
+  border-color: var(--lavender-strong);
+}
+
+.card-quiet {
+  box-shadow: none;
+}
+
+.card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
+}
+
+.card h2,
+.card h3 {
+  margin-top: 0;
+}
+
+/* The landing and dashboard grids used `.feature-grid`; it is now the same
+ * thing as `.grid` with a bigger gap. */
 .feature-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  border-top: 1px solid var(--line);
+  gap: 16px;
+  grid-template-columns: 1fr;
+  margin-top: 32px;
 }
+
 .feature-grid article {
-  padding: 28px 24px 10px 0;
-  border-right: 1px solid var(--line);
-  margin-right: 24px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
 }
+
 .feature-grid span {
-  color: var(--green);
-  font:
-    12px Arial,
-    sans-serif;
+  display: block;
+  margin-bottom: 6px;
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
+
 .feature-grid h2 {
-  font-size: 1.6rem;
+  font-size: 1.4rem;
   font-weight: 400;
   margin-bottom: 8px;
 }
+
 .feature-grid p,
 .check p {
-  line-height: 1.55;
+  line-height: 1.6;
 }
-.check {
-  max-width: 700px;
-}
-.check h1 {
-  font-size: clamp(3rem, 8vw, 6rem);
-}
+
+/* --- Forms ----------------------------------------------------------------- */
+
 form {
   display: grid;
   gap: 14px;
-  max-width: 440px;
-  margin-top: 34px;
-  font:
-    14px Arial,
-    sans-serif;
-}
-input {
-  padding: 14px;
-  background: white;
-  border: 1px solid var(--line);
-}
-.notice {
+  max-width: 460px;
   margin-top: 26px;
-  padding: 16px;
-  background: var(--blush);
+  font-size: 0.95rem;
 }
+
+.form-wide {
+  max-width: 720px;
+}
+
+label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 12px 14px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+
+textarea {
+  min-height: 120px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--ink-faint);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-wash);
+}
+
+input[type="file"] {
+  padding: 10px;
+  background: var(--blush);
+  border-style: dashed;
+  cursor: pointer;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: auto;
+  min-height: auto;
+  margin: 0 8px 0 0;
+  accent-color: var(--accent);
+}
+
+input[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.field {
+  display: grid;
+  gap: 0;
+}
+
+.field-hint {
+  margin-top: 5px;
+  font-size: 0.82rem;
+  color: var(--ink-faint);
+}
+
+.field-error {
+  margin-top: 5px;
+  font-size: 0.82rem;
+  color: var(--danger);
+}
+
+.checkbox {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.checkbox:hover {
+  border-color: var(--accent);
+}
+
+/* --- Notices --------------------------------------------------------------- */
+
+.notice {
+  margin-top: 22px;
+  padding: 14px 16px;
+  background: var(--blush);
+  border: 1px solid var(--blush-strong);
+  border-radius: var(--radius-sm);
+  font-size: 0.95rem;
+}
+
+.notice-ok {
+  background: var(--ok-wash);
+  border-color: #b8dcc8;
+  color: var(--ok);
+}
+
+.notice-warn {
+  background: var(--warn-wash);
+  border-color: #e8cf9c;
+  color: var(--warn);
+}
+
+.notice-error {
+  background: var(--danger-wash);
+  border-color: #f0c2c4;
+  color: var(--danger);
+}
+
+/* The "not a medical diagnosis" notice appears on every skin result, so it gets
+ * its own class rather than relying on the caller picking the right variant. */
+.notice-medical {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--lavender);
+  border-color: var(--lavender-strong);
+  color: var(--ink);
+}
+
+.notice-medical strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+/* --- Badges and chips ------------------------------------------------------ */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-wash);
+  border: 1px solid var(--blush-strong);
+  color: var(--accent-strong);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.badge-ok {
+  background: var(--ok-wash);
+  border-color: #b8dcc8;
+  color: var(--ok);
+}
+
+.badge-warn {
+  background: var(--warn-wash);
+  border-color: #e8cf9c;
+  color: var(--warn);
+}
+
+.badge-danger {
+  background: var(--danger-wash);
+  border-color: #f0c2c4;
+  color: var(--danger);
+}
+
+.badge-mock {
+  background: var(--lavender);
+  border-color: var(--lavender-strong);
+  color: #4c3a78;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: all 0.16s var(--ease);
+}
+
+.chip:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.chip[aria-pressed="true"],
+.chip[aria-selected="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* --- Loading, empty, error ------------------------------------------------- */
+
+.skeleton {
+  display: block;
+  width: 100%;
+  height: 1em;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--blush) 0%,
+    var(--lavender) 40%,
+    var(--blush) 80%
+  );
+  background-size: 220% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.skeleton-title {
+  height: 1.7rem;
+  width: 62%;
+}
+
+.skeleton-line {
+  height: 0.85rem;
+  margin-top: 10px;
+}
+
+.skeleton-line.short {
+  width: 45%;
+}
+
+.skeleton-card {
+  height: 132px;
+  border-radius: var(--radius);
+}
+
+.skeleton-circle {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.empty,
+.error-state {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 40px 20px;
+  text-align: center;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.error-state {
+  background: var(--danger-wash);
+  border-color: #f0c2c4;
+  border-style: solid;
+}
+
+.empty h2,
+.error-state h2 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.empty p,
+.error-state p {
+  max-width: 44ch;
+  color: var(--ink-soft);
+}
+
+.error-state p {
+  color: var(--danger);
+}
+
+/* --- Lists ----------------------------------------------------------------- */
+
 .history-list {
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
+
 .history-item {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 24px;
-  padding: 22px 0;
-  border-top: 1px solid var(--line);
+  gap: 12px 24px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
 }
+
 .history-item h2 {
-  margin: 8px 0;
+  margin: 6px 0;
   font-weight: 400;
+  font-size: 1.25rem;
 }
-button.secondary {
-  background: transparent;
+
+.list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
+
+.list-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+/* --- Secrets and codes ----------------------------------------------------- */
+
 .secret code {
   display: inline-block;
   padding: 12px 16px;
-  background: white;
-  border: 1px solid var(--line);
-  font:
-    16px/1.6 ui-monospace,
-    "Courier New",
-    monospace;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  font: 16px/1.6 var(--font-mono);
   letter-spacing: 0.08em;
   word-break: break-all;
 }
+
 .recovery-codes {
   list-style: none;
   margin: 0;
@@ -179,30 +973,263 @@ button.secondary {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  max-width: 440px;
-  font:
-    15px ui-monospace,
-    "Courier New",
-    monospace;
+  max-width: 460px;
+  font: 15px var(--font-mono);
 }
+
 .recovery-codes li {
   padding: 10px 14px;
-  background: white;
-  border: 1px solid var(--line);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  word-break: break-all;
 }
-@media (max-width: 700px) {
-  .nav span {
-    display: none;
+
+/* --- Assistant mascot placeholder ------------------------------------------ */
+
+/* A placeholder, not a character. The shape is deliberately abstract: a rounded
+ * blob with a face, so nothing about it implies a medical professional. */
+.mascot {
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 46% 54% 52% 48% / 54% 46% 54% 46%;
+  background: linear-gradient(140deg, var(--blush-strong), var(--lavender-strong));
+  box-shadow: var(--shadow-sm);
+  animation: float 5s ease-in-out infinite;
+  flex: none;
+}
+
+.mascot-small {
+  width: 36px;
+  height: 36px;
+}
+
+.mascot::before {
+  content: "";
+  width: 46%;
+  height: 22%;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  opacity: 0.9;
+}
+
+.mascot-row {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+/* --- Progress and meters --------------------------------------------------- */
+
+.meter {
+  width: 100%;
+  height: 10px;
+  overflow: hidden;
+  background: var(--line);
+  border-radius: var(--radius-pill);
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--lavender-strong));
+  border-radius: var(--radius-pill);
+  transition: width 0.5s var(--ease);
+}
+
+.steps {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  flex: 1;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink-faint);
+  font-size: 0.88rem;
+  counter-increment: step;
+}
+
+.steps li[aria-current="step"] {
+  border-color: var(--accent);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.steps li::before {
+  content: counter(step) ". ";
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* --- Tables ---------------------------------------------------------------- */
+
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+th,
+td {
+  padding: 12px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+th {
+  background: var(--blush);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* --- Motion ---------------------------------------------------------------- */
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
   }
-  .hero {
-    padding-top: 12vh;
+  to {
+    background-position: -20% 0;
   }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rise {
+  animation: rise 0.4s var(--ease) both;
+}
+
+/* Motion is decoration. Somebody who has asked their system for less of it has
+ * asked for a reason, so the animation is removed rather than merely slowed. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .skeleton {
+    animation: none;
+    background: var(--blush);
+  }
+
+  .mascot {
+    animation: none;
+  }
+
+  .card-interactive:hover,
+  .primary:hover,
+  .secondary:hover,
+  .ghost:hover {
+    transform: none;
+  }
+}
+
+/* Windows high-contrast mode drops the backgrounds, so the borders have to
+ * carry the shape on their own. */
+@media (prefers-contrast: more) {
+  :root {
+    --line: #9c8fa6;
+    --line-strong: #6b5b76;
+    --ink-soft: #3d3145;
+  }
+
+  .card,
+  .history-item,
+  .list-item,
+  .empty {
+    border-width: 2px;
+  }
+}
+
+/* --- Breakpoints ----------------------------------------------------------- */
+
+@media (min-width: 640px) {
+  .shell {
+    padding: 28px 28px 88px;
+  }
+
+  .grid,
   .feature-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .feature-grid article {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    padding-bottom: 24px;
+
+  .card {
+    padding: 24px;
+  }
+}
+
+@media (min-width: 980px) {
+  .shell {
+    padding: 32px 6vw 104px;
+  }
+
+  .hero {
+    padding: 44px 0 36px;
+  }
+
+  .grid-3,
+  .feature-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .grid-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* The old file hid `.nav span` on a phone. That hid the whole link list as well
+ * as the tagline, because `.nav-links` is itself a span, and it would also have
+ * hidden the "Loading..." and error text that `WorkspaceNav` renders in one.
+ * Nothing is hidden now; the nav wraps instead. */
+@media (max-width: 700px) {
+  .recovery-codes {
+    grid-template-columns: 1fr;
   }
 }
