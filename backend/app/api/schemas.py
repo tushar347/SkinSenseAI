@@ -108,12 +108,27 @@ class ConsentResponse(BaseModel):
 
 
 class ImageQualityResponse(BaseModel):
+    """The capture gate's measurements, as returned to a client.
+
+    `sharpness` replaced `blur_score` in M3.1 — the old metric could never fire
+    because Pillow's `Kernel` filter leaves the outermost pixel ring unfiltered.
+    A row written before that change has `None` here rather than a stale number
+    that would read as a measurement of something else.
+
+    `skin_fraction` is returned because it is part of what was measured, and is
+    named so that it cannot be mistaken for a verdict: it gates nothing, because
+    its measured rejection rate tracks luminance.
+    """
+
     accepted: bool
     issues: list[str]
     width: int | None
     height: int | None
     brightness: float | None
-    blur_score: float | None
+    sharpness: float | None = None
+    clipped_fraction: float | None = None
+    flatness: float | None = None
+    skin_fraction: float | None = None
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -127,6 +142,7 @@ class ScanResponse(BaseModel):
     predicted_class: str | None = None
     predicted_class_label: str | None = None
     mock: bool
+    result_source: Literal["model", "mock", "none"]
     observations: list[str] = Field(default_factory=list)
     probabilities: dict[str, float] = Field(default_factory=dict)
     safety_notice: str

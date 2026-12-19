@@ -104,18 +104,31 @@ def migrated_engine(tmp_path_factory):
 def test_alembic_runs_every_revision_on_a_fresh_database(migrated_engine) -> None:
     """The upgrade itself must succeed, and reach the head revision.
 
-    `0004`, `0005` and `0006` are written defensively — they inspect the
-    database and add only what is missing — because `0001` and `0003` build from
-    live metadata. This is the test that would notice if that defensiveness ever
-    stopped being enough.
+    `0004`–`0007` are written defensively — they inspect the database and add
+    only what is missing — because `0001` and `0003` build from live metadata.
+    This is the test that would notice if that defensiveness ever stopped being
+    enough.
+
+    The expected revision is **read from the chain** rather than written here.
+    A hardcoded head turns every new migration into a test edit, which is how a
+    stale expectation stops being a guard and becomes a chore — and a hardcoded
+    value is itself drift waiting to happen, since the failure it reports is
+    "the test is out of date" rather than "the chain is broken".
     """
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
     inspector = inspect(migrated_engine)
     assert ALEMBIC_TABLE in inspector.get_table_names()
     with migrated_engine.connect() as connection:
         from sqlalchemy import text
 
         revisions = connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
-    assert revisions == ["0006_verification"], f"expected to be at head, got {revisions}"
+
+    script = ScriptDirectory.from_config(Config(str(REPO_ROOT / "alembic.ini")))
+    expected_head = script.get_current_head()
+    assert expected_head is not None, "the migration chain declares no head"
+    assert revisions == [expected_head], f"expected to be at head {expected_head}, got {revisions}"
 
 
 def test_the_migrations_create_every_table_the_models_declare(migrated_engine) -> None:

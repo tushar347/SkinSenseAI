@@ -69,6 +69,16 @@ AUTHENTICATED_ROUTES = {
     ("GET", "/api/v1/skin/scans"): "own scans",
     ("GET", "/api/v1/skin/scans/{scan_id}"): "own scan",
     ("DELETE", "/api/v1/skin/scans/{scan_id}"): "own scan",
+    # Reads only the bytes the caller uploaded; persists nothing and touches no
+    # other account, so there is no privileged capability here for a role to
+    # protect. It is gated on `SCAN_PROCESSING` consent instead, because it is
+    # processing a photo of the caller's skin.
+    ("POST", "/api/v1/skin/type"): "classifies a photo the caller uploaded; stores nothing",
+    ("POST", "/api/v1/skin/concerns"): "identifies concerns in a photo the caller uploaded; stores nothing",
+    # Reads only the bytes the caller uploaded; persists nothing and touches no
+    # other account. Gated on `SCAN_PROCESSING` consent for the same reason the
+    # other three photo routes are: it is processing a photo of the caller's skin.
+    ("POST", "/api/v1/skin/lighting"): "measures lighting in a photo the caller uploaded; stores nothing",
     # Own product cabinet.
     ("GET", "/api/v1/my-products"): "own owned products",
     ("POST", "/api/v1/my-products"): "own owned products",
@@ -112,6 +122,10 @@ AUTHENTICATED_ROUTES = {
     ("POST", "/api/v1/verification/confirm"): "own verification code",
     # Regional, not per-user data.
     ("GET", "/api/v1/weather"): "regional weather, not user data",
+    # Own data only: the agent reads the caller's scans, cabinet, routine and
+    # skin profile, and every read is scoped by the user id the server passes —
+    # never by anything in the request body.
+    ("POST", "/api/v1/agent/ask"): "reads only the caller's own rows",
 }
 
 # A concrete value for every path parameter, so the route matches before any 404.

@@ -56,7 +56,23 @@ def test_consent_defaults_and_scan_persistence(client) -> None:
     headers = register(test_client, "scan@example.com")
     consents = test_client.get("/api/v1/consents", headers=headers).json()
     assert all(item["granted"] is False for item in consents)
-    image = Image.new("RGB", (224, 224), (128, 128, 128))
+    # A photo-shaped image, not a flat square. M3.1 fixed the capture gate's blur
+    # metric — it previously could not fire at all — so a flat grey 224x224 is
+    # now correctly rejected as `IMAGE_BLURRY` and `NOT_A_PHOTO` and the scan
+    # below would never reach a predictor. The noise is seeded so the bytes are
+    # identical on every run.
+    import random
+
+    rng = random.Random(2026)
+    image = Image.new("RGB", (224, 224))
+    pixels = image.load()
+    for y in range(224):
+        for x in range(224):
+            pixels[x, y] = (
+                rng.randint(60, 200),
+                rng.randint(60, 200),
+                rng.randint(60, 200),
+            )
     output = BytesIO()
     image.save(output, format="PNG")
     payload = {"image": ("skin.png", output.getvalue(), "image/png")}

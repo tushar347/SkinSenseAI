@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { apiRequest } from "../../lib/api";
 import { useT } from "../../lib/i18n";
+import { showsNoModelBadge } from "../../lib/resultSource";
 import { useResource } from "../../lib/useResource";
 import { WorkspaceNav } from "../../components/WorkspaceNav";
 import {
@@ -19,6 +20,8 @@ type Scan = {
   message: string;
   model_version: string;
   mock: boolean;
+  /** `mock: false` does not mean a real model answered — see the report page. */
+  result_source: "model" | "mock" | "none";
   created_at: string;
 };
 
@@ -89,6 +92,9 @@ export default function HistoryPage() {
                       {t("history.model")}: {scan.model_version}
                     </Badge>
                     {scan.mock && <Badge tone="mock">{t("common.sampleData")}</Badge>}
+                    {showsNoModelBadge(scan.result_source) && (
+                      <Badge tone="warn">{t("report.noModelRan")}</Badge>
+                    )}
                   </div>
                 </div>
                 <div className="row">

@@ -20,6 +20,7 @@ type NavLink = {
 const CUSTOMER_LINKS: NavLink[] = [
   { href: "/dashboard", labelKey: "nav.dashboard", show: () => true },
   { href: "/skin-check", labelKey: "nav.newCheck", show: () => true },
+  { href: "/skin-type", labelKey: "nav.skinType", show: () => true },
   { href: "/routine", labelKey: "nav.routine", show: () => true },
   { href: "/products", labelKey: "nav.products", show: () => true },
   { href: "/orders", labelKey: "nav.orders", show: () => true },

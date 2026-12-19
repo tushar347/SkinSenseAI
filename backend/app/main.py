@@ -21,6 +21,10 @@ from backend.app.api.privacy import router as privacy_router
 from backend.app.api.sessions import router as sessions_router
 from backend.app.api.two_factor import router as two_factor_router
 from backend.app.api.verification import router as verification_router
+from backend.app.api.agent import router as agent_router
+from backend.app.api.skin_type import router as skin_type_router
+from backend.app.api.concerns import router as concerns_router
+from backend.app.api.lighting import router as lighting_router
 from backend.app.weather.routes import router as weather_router
 
 
@@ -48,6 +52,10 @@ app.include_router(sessions_router)
 app.include_router(two_factor_router)
 app.include_router(verification_router)
 app.include_router(weather_router)
+app.include_router(agent_router)
+app.include_router(skin_type_router)
+app.include_router(concerns_router)
+app.include_router(lighting_router)
 
 
 def _ai_status() -> str:

@@ -12,6 +12,11 @@ Resolution order, most governed first:
 4. Otherwise a deliberately missing path, which makes the predictor return
    ``MODEL_UNAVAILABLE`` instead of inventing a result.
 
+Both real sources are additionally required to clear ``config/eval_gates.yaml``,
+which is checked here as well as at activation time: an artifact that cannot pass
+resolves to ``unavailable``, so ``/health`` cannot report ``model_loaded`` for a
+model whose every scan would answer ``MODEL_UNAVAILABLE``.
+
 The built predictor is cached per resolved model identity so a checkpoint is not
 re-read and re-validated on every request. A new activation produces a new
 identity and therefore a new predictor.
@@ -21,49 +26,50 @@ import json
 import threading
 from pathlib import Path
 
+from ai.inference.governance import artifact_refusal, registry_active_model
 from ai.inference.predictor import BaseSkinPredictor, MockSkinPredictor, TorchSkinPredictor
 from ai.inference.schemas import PredictionResult, UncertaintyConfig
 from backend.app.core.config import get_settings
 
 CLASS_MAP_PATH = Path("config/class_map.json")
 
+# The registry name this capability registers under. The lookup is scoped to it
+# because the registry holds more than one capability now, and an unscoped
+# `status == "ACTIVE"` query returns whichever row was activated most recently —
+# so activating an M3.3 skin-type model would have resolved *this* predictor
+# against a five-class skin-type map, found it did not match
+# `config/class_map.json`, and switched the condition classifier off.
+MODEL_NAME = "SkinDisNet classifier"
+
 _cache: dict[str, BaseSkinPredictor] = {}
 _cache_lock = threading.Lock()
 
 
 def _registry_active_model() -> dict | None:
-    """Return the ACTIVE registry model as a plain dict, or None.
+    """Return the ACTIVE registry model for this capability, as a plain dict.
 
     Any failure (no database, no table, no active row) resolves to None so that
     inference degrades instead of raising.
     """
-    try:
-        from sqlalchemy import select
-
-        from backend.app.db.models import ModelVersion
-        from backend.app.db.session import SessionLocal
-
-        with SessionLocal() as db:
-            model = db.scalar(
-                select(ModelVersion)
-                .where(ModelVersion.status == "ACTIVE")
-                .order_by(ModelVersion.updated_at.desc())
-            )
-            if model is None or not model.checkpoint_path:
-                return None
-            return {
-                "id": model.id,
-                "name": model.name,
-                "version": model.version,
-                "checkpoint_path": model.checkpoint_path,
-                "class_map": model.class_map or {},
-            }
-    except Exception:
-        return None
+    return registry_active_model(MODEL_NAME)
 
 
 def _class_map_keys() -> set[str]:
     return set(json.loads(CLASS_MAP_PATH.read_text(encoding="utf-8")))
+
+
+def _artifact_gate_status(metadata_path: Path) -> str | None:
+    """Return why this artifact may not serve, or None when it may.
+
+    The same checks `TorchSkinPredictor._load` makes, read without loading torch
+    — both now come from `ai/inference/governance.py`, so the loader and the
+    health endpoint cannot disagree about whether an artifact may serve.
+    `resolve_model_source` feeds `/health`, which reports `model_loaded` for a
+    `registry` or `env` source — so a source the loader will refuse must not
+    resolve to one of those, or the health endpoint claims a real model is
+    serving while every scan answers `MODEL_UNAVAILABLE`.
+    """
+    return artifact_refusal(metadata_path)
 
 
 def resolve_model_source() -> dict:
@@ -90,6 +96,9 @@ def resolve_model_source() -> dict:
                 "reason": "The active registry model class map does not match config/class_map.json.",
                 "version": registry["version"],
             }
+        refusal = _artifact_gate_status(metadata)
+        if refusal is not None:
+            return {"source": "unavailable", "reason": refusal, "version": registry["version"]}
         return {
             "source": "registry",
             "checkpoint": checkpoint,
@@ -101,18 +110,21 @@ def resolve_model_source() -> dict:
     if settings.ai_model_path:
         checkpoint = Path(settings.ai_model_path)
         metadata = checkpoint.with_name("model_metadata.json")
-        if checkpoint.is_file() and metadata.is_file():
+        if not checkpoint.is_file() or not metadata.is_file():
             return {
-                "source": "env",
-                "checkpoint": checkpoint,
-                "metadata": metadata,
+                "source": "unavailable",
+                "reason": "AI_MODEL_PATH is set but the checkpoint or metadata file is missing.",
                 "version": settings.ai_model_version,
-                "name": "SkinDisNet classifier",
             }
+        refusal = _artifact_gate_status(metadata)
+        if refusal is not None:
+            return {"source": "unavailable", "reason": refusal, "version": settings.ai_model_version}
         return {
-            "source": "unavailable",
-            "reason": "AI_MODEL_PATH is set but the checkpoint or metadata file is missing.",
+            "source": "env",
+            "checkpoint": checkpoint,
+            "metadata": metadata,
             "version": settings.ai_model_version,
+            "name": "SkinDisNet classifier",
         }
 
     if settings.app_env == "development" and settings.dev_mock_ai:

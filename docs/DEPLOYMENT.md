@@ -132,7 +132,7 @@ flowchart LR
 - [ ] Every item in the "Planned hardening" list of `docs/SECURITY.md` is implemented.
 - [ ] `docs/LAUNCH_BLOCKERS.md` is empty of blocking items, or each remaining item is explicitly accepted by the owner.
 - [ ] Legal texts are reviewed by a lawyer (they are currently placeholders marked "NEEDS LAWYER REVIEW").
-- [ ] A model passes `config/eval_gates.yaml` (thresholds are placeholders the owner must set).
+- [ ] A model passes `config/eval_gates.yaml`. The gate is implemented (`ai/evaluation/gate.py`) and enforced, but **every threshold in the shipped file is `null` and `status` is `PLACEHOLDER_OWNER_MUST_SET`, so no model can be activated until the owner chooses numbers** — and the owner must also flip the sentinel to `ACTIVE`, so a half-edited file cannot start passing by accident.
 - [ ] An independent security review has been performed.
 
 **Do not deploy to production until the above is true.** No deploy has been

@@ -118,8 +118,13 @@ flowchart LR
 
 Training is a **separate process**. The web server never trains. Model artifacts
 are registered as `EXPERIMENTAL`, promoted to `CANDIDATE`, then `ACTIVE`, and a
-release gate (`config/eval_gates.yaml`, thresholds are placeholders for the owner)
-must pass before activation.
+release gate (`config/eval_gates.yaml`, enforced by `ai/evaluation/gate.py`) must
+pass before activation. The gate is checked in three places, not one: the
+activation endpoint refuses with 409, the predictor's loader refuses to load, and
+`resolve_model_source` resolves to `unavailable` — so `/health` cannot report
+`model_loaded` for an artifact whose every scan would answer `MODEL_UNAVAILABLE`.
+The shipped file's thresholds are all `null` placeholders for the owner, so it
+passes nothing.
 
 ## Adapters
 

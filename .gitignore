@@ -69,3 +69,16 @@ Thumbs.db
 .claude-context/
 BACKUP/
 "SkinSense AI 2.0 BACKUP"*/
+
+# The unanchored `models/` rule above (line 11) exists for `ai/models/`, which
+# holds training checkpoints. It matches at any depth, so it also swallowed
+# `docs/models/` — the model cards the M3 roadmap requires in
+# `docs/models/<name>.md`. A model card that cannot be committed is a model card
+# that silently does not exist, and the first one, `docs/models/skin-type.md`,
+# was already invisible to `git status`.
+#
+# The negation re-includes the documentation directory only. The binary rules
+# above (`*.pt`, `*.pth`, `*.onnx`, `*.ckpt`, `*.safetensors`, `*.bin`, `*.h5`)
+# are untouched and still apply inside it, so a checkpoint dropped into
+# `docs/models/` stays ignored.
+!docs/models/

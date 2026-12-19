@@ -2,6 +2,7 @@ import json
 from abc import ABC, abstractmethod
 from pathlib import Path
 
+from ai.inference.governance import read_metadata
 from ai.inference.preprocessing import build_eval_transform
 from ai.inference.schemas import PredictionResult, UncertaintyConfig
 
@@ -40,15 +41,29 @@ class TorchSkinPredictor(BaseSkinPredictor):
         if not self.model_path.is_file() or not self.metadata_path.is_file():
             self._load_error = "Approved model checkpoint or metadata is missing."
             return
+
+        # The governance checks come before the torch import on purpose: they
+        # must not depend on the research dependencies being installed, and a
+        # checkpoint that is not allowed to serve should say so rather than
+        # failing on `No module named 'torch'`.
+        #
+        # They are `ai/inference/governance.py`, shared with the M3.3 skin-type
+        # loader, because two copies of a rule whose job is to refuse is how a
+        # rule stops refusing. That module also closes a crash this loader used
+        # to have: metadata was parsed inside a `try` that caught only JSON
+        # errors, and `metadata.get(...)` then ran on whatever came back — so a
+        # metadata file containing a JSON array raised `AttributeError` out of
+        # `__init__` and the caller got a 500 instead of a refusal.
+        metadata, refusal = read_metadata(self.metadata_path)
+        if refusal is not None or metadata is None:
+            self._load_error = refusal or "Model metadata could not be read."
+            return
+
         try:
             import torch
             from PIL import Image
             from torchvision import models
 
-            metadata = json.loads(self.metadata_path.read_text(encoding="utf-8"))
-            if metadata.get("evaluation_status") not in (None, "EVALUATED"):
-                self._load_error = "The model artifact has not completed evaluation."
-                return
             metadata_classes = set(metadata.get("classes", []))
             if metadata_classes and metadata_classes != set(self.class_map):
                 self._load_error = "Model classes do not match config/class_map.json."
