@@ -12,6 +12,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ai.evaluation.report import build_eval_report
 from ai.inference.preprocessing import IMAGENET_NORMALIZE, build_eval_transform, build_train_transform
 
 
@@ -288,7 +289,17 @@ def main() -> None:
     # the evaluation dataset so the reported order matches the test split.
     class_names = resolve_class_names(test_data)
 
-    metrics = {"accuracy": sum(a == b for a, b in zip(actual, predicted)) / len(actual), "balanced_accuracy": balanced_accuracy_score(actual, predicted), "macro_precision": precision_score(actual, predicted, average="macro", zero_division=0), "macro_recall": recall_score(actual, predicted, average="macro", zero_division=0), "macro_f1": f1_score(actual, predicted, average="macro", zero_division=0), "weighted_f1": f1_score(actual, predicted, average="weighted", zero_division=0), "per_class": classification_report(actual, predicted, target_names=class_names, output_dict=True, zero_division=0), "confusion_matrix": matrix, "expected_calibration_error": expected_calibration_error(actual, probabilities)}
+    measured = {"accuracy": sum(a == b for a, b in zip(actual, predicted)) / len(actual), "balanced_accuracy": balanced_accuracy_score(actual, predicted), "macro_precision": precision_score(actual, predicted, average="macro", zero_division=0), "macro_recall": recall_score(actual, predicted, average="macro", zero_division=0), "macro_f1": f1_score(actual, predicted, average="macro", zero_division=0), "weighted_f1": f1_score(actual, predicted, average="weighted", zero_division=0), "per_class": classification_report(actual, predicted, target_names=class_names, output_dict=True, zero_division=0), "confusion_matrix": matrix, "expected_calibration_error": expected_calibration_error(actual, probabilities)}
+    # Shaped by the shared report builder, so `per_skin_tone` and `per_lighting`
+    # are present and empty rather than absent. SkinDisNet carries no skin-tone
+    # or lighting labels, so this run cannot fill them: an empty breakdown says
+    # "not measured", which is the honest answer and is what stops the gate from
+    # reading a missing key as a clean result. `abstention_rate` is unmeasured
+    # here for the same reason — this harness evaluates a checkpoint, it does not
+    # run the abstaining predictor — so an artifact from this script cannot pass
+    # a gate that sets an abstention ceiling. Filling those three fields needs a
+    # harness with group labels and an inference pass; see docs/AI_DATA_STRATEGY.md.
+    metrics = build_eval_report(measured)
     (args.out / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     (args.out / "training_config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
     (args.out / "class_map.json").write_text(json.dumps(json.loads((args.root / "config/class_map.json").read_text(encoding="utf-8")), indent=2), encoding="utf-8")

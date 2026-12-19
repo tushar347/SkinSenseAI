@@ -1,0 +1,43 @@
+# Release gate for model activation.
+#
+# **Every threshold below is `null` on purpose. The owner must set them.**
+#
+# `null` does not mean "no minimum". The gate treats a `null` threshold as "not
+# set" and refuses to pass any model, so until the numbers below are chosen no
+# model can be activated and no AI result can be served as real — every scan
+# answers either the development mock (flagged `is_mock: true`) or
+# `MODEL_UNAVAILABLE`. That is the M3 rule: until a model passes this file,
+# nothing may present a result as real.
+#
+# This repository deliberately does not choose the thresholds. They are a
+# clinical and commercial judgement about an acceptable error rate on the target
+# population, and inventing a plausible-looking number here would make an
+# unreviewed model look reviewed. See `docs/AI_DATA_STRATEGY.md`.
+#
+# Two properties the loader enforces, both of which fail closed:
+#   * an unrecognised key under `thresholds` fails the gate, so a typo such as
+#     `macro_f1_min` cannot silently disable a check;
+#   * an unreadable or malformed file fails the gate.
+
+version: 1
+status: PLACEHOLDER_OWNER_MUST_SET
+
+thresholds:
+  # Overall quality. `min` direction: the metric must be at least the value.
+  macro_f1: null
+  balanced_accuracy: null
+  weighted_f1: null
+
+  # Calibration and abstention. `max` direction: the metric must be at most the
+  # value. A model that reaches its accuracy by abstaining on most inputs, or by
+  # being confidently wrong, must not pass on accuracy alone.
+  max_expected_calibration_error: null
+  max_abstention_rate: null
+
+  # Fairness. `min` direction, applied to **every** group in the breakdown.
+  # A group breakdown that is absent or empty cannot satisfy these, so a model
+  # evaluated without per-skin-tone data cannot pass while they are set. The
+  # eval report always carries `per_skin_tone` and `per_lighting`, even when
+  # empty — see `ai/evaluation/report.py`.
+  min_per_skin_tone_macro_f1: null
+  min_per_lighting_macro_f1: null

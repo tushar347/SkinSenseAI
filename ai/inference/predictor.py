@@ -2,6 +2,7 @@ import json
 from abc import ABC, abstractmethod
 from pathlib import Path
 
+from ai.evaluation.gate import evaluate as evaluate_gate
 from ai.inference.preprocessing import build_eval_transform
 from ai.inference.schemas import PredictionResult, UncertaintyConfig
 
@@ -40,15 +41,35 @@ class TorchSkinPredictor(BaseSkinPredictor):
         if not self.model_path.is_file() or not self.metadata_path.is_file():
             self._load_error = "Approved model checkpoint or metadata is missing."
             return
+
+        # The governance checks come before the torch import on purpose: they
+        # must not depend on the research dependencies being installed, and a
+        # checkpoint that is not allowed to serve should say so rather than
+        # failing on `No module named 'torch'`.
+        try:
+            metadata = json.loads(self.metadata_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            self._load_error = f"Model metadata could not be read: {exc}"
+            return
+        # `None` used to be accepted here, so a metadata file that omitted the
+        # key entirely loaded as though it had been evaluated — the one case in
+        # which the artifact has certainly not been.
+        if metadata.get("evaluation_status") != "EVALUATED":
+            self._load_error = "The model artifact has not completed evaluation."
+            return
+        # The artifact's own metrics must clear the release gate. Activation
+        # enforces this as well, but a checkpoint served through AI_MODEL_PATH
+        # never passes through that route and would answer `is_mock: false`.
+        decision = evaluate_gate(metadata.get("metrics"))
+        if not decision.passed:
+            self._load_error = "The model artifact does not pass the release gate: " + "; ".join(decision.reasons)
+            return
+
         try:
             import torch
             from PIL import Image
             from torchvision import models
 
-            metadata = json.loads(self.metadata_path.read_text(encoding="utf-8"))
-            if metadata.get("evaluation_status") not in (None, "EVALUATED"):
-                self._load_error = "The model artifact has not completed evaluation."
-                return
             metadata_classes = set(metadata.get("classes", []))
             if metadata_classes and metadata_classes != set(self.class_map):
                 self._load_error = "Model classes do not match config/class_map.json."

@@ -12,6 +12,11 @@ Resolution order, most governed first:
 4. Otherwise a deliberately missing path, which makes the predictor return
    ``MODEL_UNAVAILABLE`` instead of inventing a result.
 
+Both real sources are additionally required to clear ``config/eval_gates.yaml``,
+which is checked here as well as at activation time: an artifact that cannot pass
+resolves to ``unavailable``, so ``/health`` cannot report ``model_loaded`` for a
+model whose every scan would answer ``MODEL_UNAVAILABLE``.
+
 The built predictor is cached per resolved model identity so a checkpoint is not
 re-read and re-validated on every request. A new activation produces a new
 identity and therefore a new predictor.
@@ -66,6 +71,31 @@ def _class_map_keys() -> set[str]:
     return set(json.loads(CLASS_MAP_PATH.read_text(encoding="utf-8")))
 
 
+def _artifact_gate_status(metadata_path: Path) -> str | None:
+    """Return why this artifact may not serve, or None when it may.
+
+    The same two checks `TorchSkinPredictor._load` makes, read without loading
+    torch. `resolve_model_source` feeds `/health`, which reports `model_loaded`
+    for a `registry` or `env` source — so a source the loader will refuse must
+    not resolve to one of those, or the health endpoint claims a real model is
+    serving while every scan answers `MODEL_UNAVAILABLE`.
+    """
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return f"Model metadata could not be read: {exc}"
+    if not isinstance(metadata, dict):
+        return "Model metadata is not a JSON object."
+    if metadata.get("evaluation_status") != "EVALUATED":
+        return "The model artifact has not completed evaluation."
+    from ai.evaluation.gate import evaluate as evaluate_gate
+
+    decision = evaluate_gate(metadata.get("metrics"))
+    if not decision.passed:
+        return "The model artifact does not pass the release gate: " + "; ".join(decision.reasons)
+    return None
+
+
 def resolve_model_source() -> dict:
     """Describe which model source will be used, without loading anything.
 
@@ -90,6 +120,9 @@ def resolve_model_source() -> dict:
                 "reason": "The active registry model class map does not match config/class_map.json.",
                 "version": registry["version"],
             }
+        refusal = _artifact_gate_status(metadata)
+        if refusal is not None:
+            return {"source": "unavailable", "reason": refusal, "version": registry["version"]}
         return {
             "source": "registry",
             "checkpoint": checkpoint,
@@ -101,18 +134,21 @@ def resolve_model_source() -> dict:
     if settings.ai_model_path:
         checkpoint = Path(settings.ai_model_path)
         metadata = checkpoint.with_name("model_metadata.json")
-        if checkpoint.is_file() and metadata.is_file():
+        if not checkpoint.is_file() or not metadata.is_file():
             return {
-                "source": "env",
-                "checkpoint": checkpoint,
-                "metadata": metadata,
+                "source": "unavailable",
+                "reason": "AI_MODEL_PATH is set but the checkpoint or metadata file is missing.",
                 "version": settings.ai_model_version,
-                "name": "SkinDisNet classifier",
             }
+        refusal = _artifact_gate_status(metadata)
+        if refusal is not None:
+            return {"source": "unavailable", "reason": refusal, "version": settings.ai_model_version}
         return {
-            "source": "unavailable",
-            "reason": "AI_MODEL_PATH is set but the checkpoint or metadata file is missing.",
+            "source": "env",
+            "checkpoint": checkpoint,
+            "metadata": metadata,
             "version": settings.ai_model_version,
+            "name": "SkinDisNet classifier",
         }
 
     if settings.app_env == "development" and settings.dev_mock_ai:
