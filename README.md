@@ -61,6 +61,7 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 | Customer pages (onboarding, products, cart, checkout, orders, wishlist) | Done | 33 routes build. Every data-driven page renders loading, empty and error states from `frontend/components/ui.tsx` and `frontend/lib/useResource.ts` |
 | Skin result shows the not-a-medical-diagnosis notice | Done | Rendered by the `MedicalNotice` component from translated copy, not from the server's English-only `safety_notice`, so it cannot be missing and cannot be untranslated |
 | `/reviews` | Planned | An honest placeholder. Reviews are M4-7 and gated on a verified purchase, and there is no review table or endpoint yet |
+| Migrations match the models | Partial | `tests/test_migration_parity.py` (8 tests) compares a fresh `alembic upgrade head` against `Base.metadata` — tables, column names, types **including length**, nullability, primary keys, foreign keys including `ondelete`, and uniqueness. It cannot fail for a table built by `0001_initial` or `0003_marketplace_community`, because both call `Base.metadata.create_all` and so run the same code as the models. Three of the six revisions are written defensively because of that; rewriting them is TODO(M9). See `alembic/README` |
 | Production deployment | Planned | See `docs/DEPLOYMENT.md` — **not production-ready** |
 
 **No feature in this table should be read as complete.** The measured audit lives in
