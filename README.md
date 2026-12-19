@@ -32,7 +32,7 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 | `frontend/app/security` two-factor setup | Done | Setup, confirmation, recovery codes, disable, regenerate. Shows a setup key, not a QR code |
 | `frontend/app/sessions` device list | Done | Static page; the backend routes carry the RBAC and ownership checks |
 | httpOnly cookie auth + CSRF protection | Done | `backend/app/api/cookies.py`, `tests/test_cookies.py` (26 tests). `Bearer` headers still accepted |
-| Session and device management | Done | `backend/app/api/sessions.py`, `tests/test_sessions.py` (26 tests). Revoking a session kills its access tokens immediately |
+| Session and device management | Done | `backend/app/api/sessions.py`, `tests/test_sessions.py` (26 tests), `tests/test_signout_everywhere_cookies.py` (14 tests). Revoking a session kills its access tokens immediately. "Sign out everywhere" also sends the cookie-deletion headers — the access cookie is `httpOnly`, so no page can delete it, and without the server's help the browser would keep sending a dead token for 30 more minutes |
 | Roles and server-side RBAC | Done | `tests/test_rbac.py` — every privileged route is discovered from the route table and refused for a customer, and the suite fails if a new privileged route's path parameter has no test sample |
 | Separate login pages per role | Done | `/login`, `/seller/login`, `/admin/login` share `frontend/components/LoginForm.tsx` and one auth backend. The pages differ only in where they land; the server does not check which door was used |
 | Role-aware navigation | Done | `frontend/components/WorkspaceNav.tsx`, `frontend/lib/roles.ts`. Shows links for the roles that can use them. Presentation only — the server still checks every route |
