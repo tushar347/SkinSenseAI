@@ -40,6 +40,9 @@ PUBLIC_ROUTES = {
 }
 
 # A concrete value for every path parameter, so the route matches before any 404.
+# A parameter missing from this map leaves the placeholder in the path, the route
+# does not match, and the refusal test would see a 404 — which is why adding a
+# parameterised privileged route without adding it here fails the suite.
 _PATH_SAMPLES = {
     "scan_id": "missing-scan",
     "product_id": "missing-product",
@@ -48,6 +51,8 @@ _PATH_SAMPLES = {
     "ingredient_id": "missing-ingredient",
     "item_id": "missing-item",
     "post_id": "missing-post",
+    "seller_id": "missing-seller",
+    "user_id": "missing-user",
     "consent_type": "SCAN_PROCESSING",
 }
 
@@ -102,6 +107,24 @@ def test_public_route_set_is_exactly_as_declared() -> None:
 def test_discovery_actually_found_privileged_routes() -> None:
     """Guards against this file passing because it found nothing to check."""
     assert len(PRIVILEGED) >= 15
+
+
+def test_every_path_parameter_has_a_sample() -> None:
+    """A privileged route with an unmapped parameter would answer 404 to the
+    customer, and `test_customer_is_refused_by_every_privileged_route` accepts
+    only 401/403/405/422 — so the refusal test would fail. Assert the invariant
+    here so the failure names the missing parameter instead of the status code.
+
+    Only privileged routes are checked, because only those are driven by the
+    refusal test. A route that merely requires authentication (`/sessions/{id}`)
+    is not reached by it and its parameters do not matter here.
+    """
+    for _method, route, _roles in _privileged():
+        for parameter in route.dependant.path_params:
+            assert parameter.name in _PATH_SAMPLES, (
+                f"{route.path} has path parameter '{parameter.name}' with no "
+                "sample in _PATH_SAMPLES"
+            )
 
 
 def test_every_privileged_route_declares_known_roles() -> None:

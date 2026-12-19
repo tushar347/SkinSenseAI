@@ -33,7 +33,10 @@ Status vocabulary: **Done** = implemented and verified by a test or command in t
 | `frontend/app/sessions` device list | Done | Static page; the backend routes carry the RBAC and ownership checks |
 | httpOnly cookie auth + CSRF protection | Done | `backend/app/api/cookies.py`, `tests/test_cookies.py` (26 tests). `Bearer` headers still accepted |
 | Session and device management | Done | `backend/app/api/sessions.py`, `tests/test_sessions.py` (26 tests). Revoking a session kills its access tokens immediately |
-| Roles and server-side RBAC | In progress | `tests/test_rbac.py` — every privileged route is discovered from the route table and refused for a customer. Frontend has no role-aware navigation |
+| Roles and server-side RBAC | Done | `tests/test_rbac.py` — every privileged route is discovered from the route table and refused for a customer, and the suite fails if a new privileged route's path parameter has no test sample |
+| Separate login pages per role | Done | `/login`, `/seller/login`, `/admin/login` share `frontend/components/LoginForm.tsx` and one auth backend. The pages differ only in where they land; the server does not check which door was used |
+| Role-aware navigation | Done | `frontend/components/WorkspaceNav.tsx`, `frontend/lib/roles.ts`. Shows links for the roles that can use them. Presentation only — the server still checks every route |
+| Seller application and admin approval | Done | `backend/app/api/admin.py`, `tests/test_seller_approval.py` (19 tests; mutation-verified). Approval grants the `SELLER` role, which is what actually permits listing products. The seller **portal** (product CRUD, fulfilment, payouts) is M5; `/seller` is the entry point that exists today |
 | Audit logging for sensitive actions | Done | `backend/app/api/audit.py`, `tests/test_audit.py`. Credential-shaped keys are redacted before the row is written |
 | Account deletion and data export | Done | `backend/app/api/privacy.py`, `tests/test_privacy.py`. Deletion is a hard delete and requires the current password |
 | Per-purpose consent (scan, image history, research training) | In progress | `tests/test_core_api.py`, `tests/test_foundation.py`; image-history consent is enforced |

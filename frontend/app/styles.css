@@ -34,6 +34,12 @@ body {
   font-size: 19px;
   letter-spacing: 0;
 }
+.nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-items: center;
+}
 .hero {
   padding: 16vh 0 12vh;
   max-width: 760px;

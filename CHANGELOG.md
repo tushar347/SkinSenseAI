@@ -8,6 +8,11 @@ marks the imported starting codebase, not a shipped product.
 ## [Unreleased]
 
 ### Added
+- **Separate login pages per role** (`frontend/components/LoginForm.tsx`). `/login`, `/seller/login` and `/admin/login` are three doors onto one auth backend and share a single component, so the credential exchange and the second-factor step cannot drift apart. The pages differ only in where the browser lands afterwards; the server does **not** check which door was used, because a role is already discoverable by anybody who can sign in (`/api/v1/admin/summary` answers 403 for a customer and 200 for an admin), so a portal check would add no security while giving a mis-clicked portal the power to refuse a correct password.
+- **Role-aware navigation** (`frontend/components/WorkspaceNav.tsx`, `frontend/lib/roles.ts`). Links appear only for the roles that can use them. Presentation only — every route still checks the role on the server.
+- **Seller approval grants the role** (`backend/app/api/admin.py`, `tests/test_seller_approval.py`). Before this, `Seller.status` could never leave `PENDING` and nothing outside the development seed ever granted `SELLER`, so a real applicant could apply and then wait forever. `GET /api/v1/admin/sellers`, `POST /api/v1/admin/sellers/{id}/approve` and `.../reject` close that gap, both writing audit rows. Rejecting an approved seller does not remove the role — listing is gated on `status` as well as the role — and a test pins that.
+- `frontend/app/seller/page.tsx` — apply, and see the application's status. This is the **entry** to the seller role, not the seller portal; product CRUD, fulfilment and payouts are M5.
+- `frontend/app/admin/page.tsx` — the seller-application queue, so approval is no longer an API-only capability.
 - **Email and phone verification — Mock-only** (`backend/app/api/verification.py`, `backend/app/core/messaging.py`). An account can prove control of its own email address and of one Bangladeshi phone number. Only the SHA-256 hash of a code is stored; a code is single use, lasts 15 minutes, is replaced by a resend, and is burned after 5 wrong guesses. Wrong, expired and burned codes share one message so a response cannot confirm that a destination is registered. `POST /verification/email/send` takes no address from the body, so it cannot prove control of somebody else's address. Phone numbers are normalised to E.164 and belong to at most one account. Verification is recorded as a fact and is **not** a login gate, so existing accounts are not locked out. **Delivery goes through the messaging adapter, whose only senders print to the console in development and refuse to emit elsewhere — no real provider is wired, so this is Mock-only and not Done.**
 - `alembic/versions/0006_verification.py` — `phone`, `email_verified_at` and `phone_verified_at` on `users`, a unique index on `users.phone`, and the `verification_codes` table. Inspect-first, because revisions 0001 and 0003 build from live `Base.metadata`.
 - `frontend/app/verification/page.tsx` — send, confirm and change number. It shows no code, because the API never returns one.
@@ -36,6 +41,7 @@ marks the imported starting codebase, not a shipped product.
 - `.gitignore` extended additively for secrets, databases, image folders, model checkpoints, caches, logs, build output, agent working state and backups.
 
 ### Changed
+- `tests/test_rbac.py` now asserts that every **privileged** route's path parameters have a sample value. Without one, the refusal test would see a 404 from an unmatched route rather than the 403 it expects, so a new parameterised privileged route could be added and the suite would quietly stop testing it.
 - Rate limiting now covers both verification steps: `verification_send` (5 per 15 minutes) and `verification_confirm` (10 per 15 minutes), keyed per account rather than per IP, because six digits is a small space.
 - An unknown verification channel answers **422, not 404**. `channel` is a value in the body rather than a path segment, and the field's length cap already answered 422 for a long name, so 404 would have made the answer depend on how the channel happened to be spelled.
 - `/api/v1/auth/login` now answers `LoginResponse`: either a token pair, or `two_factor_required` plus a challenge token — never both. Clients that only read `access_token` keep working for accounts without a second factor.
@@ -71,6 +77,9 @@ marks the imported starting codebase, not a shipped product.
 - **Verification codes are not delivered anywhere.** The only senders that exist print to the console in development and refuse to emit in any other environment, so the feature is usable in development and nowhere else until an M8 provider is wired. A misconfigured deployment fails visibly rather than silently dropping codes, but it still fails.
 - `api/password_reset.py` still has its own console sender instead of using `core/messaging.py`, so there are two places deciding how a message leaves the system. Tracked as TODO(M8).
 - Phone verification accepts Bangladeshi numbers only. Other countries need a country selector, because guessing one would send a code to a stranger.
+- **Seller approval has no KYC.** An admin approves on a business name alone; there is no document upload, no private storage for it and no review checklist. That is M4-1.
+- **There is no way to revoke the `SELLER` role** once granted, other than an admin editing the database. Rejecting an application blocks listing but leaves the role in place, so a genuinely removed seller still passes role-gated reads.
+- The seller portal does not exist; `/seller` shows the application and its status, and nothing else.
 
 ## [v0.1.0-baseline] — 2026-12-19
 

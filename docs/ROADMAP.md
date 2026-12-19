@@ -54,7 +54,8 @@ Tasks
 
 Done when
 - [ ] Every protected route has an RBAC test that fails without the role. — **done** (`tests/test_rbac.py`; mutation-verified)
-- [ ] Sensitive actions (login, consent change, scan delete, role change, model activation) write audit rows. — **partial**: the shared write path exists and the model registry, account deletion, session revocation, the 2FA events and contact verification use it; login, consent change and scan delete are not yet recorded
+- [ ] One user table, roles customer/seller/admin, separate login pages on one auth backend. — **done** (`frontend/components/LoginForm.tsx` shared by `/login`, `/seller/login`, `/admin/login`; `frontend/components/WorkspaceNav.tsx` for role-aware navigation; `backend/app/api/admin.py` grants the `SELLER` role on approval, `tests/test_seller_approval.py`). The three pages are **one auth backend and three landing pages**: the server does not check which door was used, because the role is already discoverable by anybody who can sign in and a portal check would only add a lockout path. The seller portal itself (product CRUD, fulfilment, payouts) is M5; `/seller` is the entry point that exists today.
+- [ ] Sensitive actions (login, consent change, scan delete, role change, model activation) write audit rows. — **partial**: the shared write path exists and the model registry, account deletion, session revocation, the 2FA events, contact verification and seller approval use it; login, consent change and scan delete are not yet recorded
 - [ ] A user can export their data and delete their account, including stored images. — **done** (`tests/test_privacy.py`)
 - [ ] CSRF protection. — **done** (`backend/app/api/cookies.py`, `tests/test_cookies.py`; mutation-verified)
 - [ ] Session/device management. — **done** (`backend/app/api/sessions.py`, `tests/test_sessions.py`; mutation-verified)

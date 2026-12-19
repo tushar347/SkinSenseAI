@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ApiError, apiRequest, redirectToLogin } from "../../lib/api";
+import { WorkspaceNav } from "../../components/WorkspaceNav";
 
 type User = { email: string; roles: string[] };
 type Scan = {
@@ -36,10 +37,7 @@ export default function DashboardPage() {
   }, []);
   return (
     <main className="shell">
-      <nav className="nav">
-        <strong>SkinSense</strong>
-        <a href="/skin-check">New check</a>
-      </nav>
+      <WorkspaceNav />
       <section className="hero">
         <p className="eyebrow">Private workspace</p>
         <h1>{user ? `Hello, ${user.email}` : "Loading your workspace"}</h1>
