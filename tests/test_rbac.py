@@ -84,7 +84,7 @@ AUTHENTICATED_ROUTES = {
     ("POST", "/api/v1/my-products"): "own owned products",
     ("DELETE", "/api/v1/my-products/{owned_id}"): "own owned products",
     # Derived from the caller's own profile and cabinet.
-    ("GET", "/api/v1/routine"): "own routine",
+    ("GET", "/api/v1/routine"): "builds a routine from the caller's own cabinet and the knowledge base; stores nothing",
     ("POST", "/api/v1/scanner/inspect"): "inspects a photo the caller uploaded",
     # Reads the caller's own `SkinProfile` and either the public catalogue or
     # names the caller supplied; reads no image, calls no model, persists
