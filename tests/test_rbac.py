@@ -91,6 +91,11 @@ AUTHENTICATED_ROUTES = {
     # nothing. Not consent-gated for the same reason: it creates no new
     # processing of personal data.
     ("POST", "/api/v1/products/suitability"): "weighs ingredients against the caller's own profile; stores nothing",
+    # Reads the caller's own `SkinProfile` and `OwnedProduct` rows plus the
+    # public catalogue; reads no image, calls no model, persists nothing. Not
+    # consent-gated for the same reason as suitability: it creates no new
+    # processing of personal data.
+    ("GET", "/api/v1/recommendations"): "sorts the public catalogue against the caller's own profile and cabinet; stores nothing",
     # Own cart and orders.
     ("GET", "/api/v1/marketplace/cart"): "own cart",
     ("POST", "/api/v1/marketplace/cart/items"): "own cart",

@@ -23,6 +23,7 @@ const CUSTOMER_LINKS: NavLink[] = [
   { href: "/skin-type", labelKey: "nav.skinType", show: () => true },
   { href: "/routine", labelKey: "nav.routine", show: () => true },
   { href: "/products", labelKey: "nav.products", show: () => true },
+  { href: "/recommendations", labelKey: "nav.recommendations", show: () => true },
   { href: "/orders", labelKey: "nav.orders", show: () => true },
   { href: "/community", labelKey: "nav.community", show: () => true },
   { href: "/profile", labelKey: "nav.profile", show: () => true },

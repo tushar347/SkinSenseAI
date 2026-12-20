@@ -40,6 +40,7 @@
     "skinType": "Skin type",
     "routine": "Routine",
     "products": "Products",
+    "recommendations": "Recommendations",
     "cart": "Cart",
     "orders": "Orders",
     "community": "Community",
@@ -688,5 +689,22 @@
     "goHome": "Back to SkinSense",
     "goDashboard": "Go to dashboard",
     "generic": "Something went wrong. Please try again."
+  },
+  "recommendations": {
+    "title": "Recommendations",
+    "lede": "Products from the catalog, checked against your own profile. This list is not ranked by quality and it is not sponsored.",
+    "loadFailed": "Recommendations are unavailable.",
+    "howThisWorks": "How this list was built",
+    "missingSignals": "What this list could not use",
+    "recommended": "Recommended for you",
+    "noneTitle": "Nothing can be recommended yet",
+    "noneBody": "No product could be assessed from reviewed ingredient facts. That is not the same as every product being unsuitable.",
+    "fillsGap": "Fills a gap",
+    "similarTo": "Shares {ingredients} with {name} in your cabinet.",
+    "unassessed": "Could not be assessed ({count})",
+    "unassessedHint": "There is not enough reviewed information about these ingredients to say whether they suit you. They are not recommendations, and they are not exclusions either.",
+    "notRecommended": "Not recommended ({count})",
+    "notRecommendedHint": "Each of these has a specific reason. Read it before deciding.",
+    "tip": "An unassessed product is not a safe product. It is one nobody has reviewed."
   }
 }
