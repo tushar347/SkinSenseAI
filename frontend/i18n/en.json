@@ -486,7 +486,16 @@
     "confirmHint": "Confirm the candidate before saving it to your products.",
     "barcode": "Barcode",
     "detectedText": "Detected text",
-    "ocrProvider": "Text reader"
+    "ocrProvider": "Text reader",
+    "ingredients": "Ingredients read from the label",
+    "incompleteList": "{count} ingredient(s) could not be matched to a known name, so this list is incomplete.",
+    "unmatched": "not in the knowledge base",
+    "knowledgeBase": "What we know about these ingredients",
+    "knowledgeBaseHint": "An ingredient with no source has not been reviewed. That is not the same as it being safe.",
+    "unreviewed": "not reviewed",
+    "source": "source",
+    "mayContain": "Possible traces",
+    "mayContainHint": "This is a contamination statement on the label, not part of the ingredient list."
   },
   "security": {
     "title": "Two-factor authentication",

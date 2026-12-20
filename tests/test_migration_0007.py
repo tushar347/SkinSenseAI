@@ -227,7 +227,18 @@ def test_upgrading_a_fresh_database_is_a_no_op_that_still_reaches_head(
     column present and `blur_score` absent. It must do nothing and still stamp
     the revision, or a deployment's `alembic upgrade head` would fail on a new
     database while passing on an old one.
+
+    The expected revision is **read from the chain**, not written here. This
+    originally asserted `[THIS_REVISION]` after `upgrade head`, which was true
+    only while `0007` was the newest revision — the first migration added after
+    it turned a correct deployment into a failing test. A hardcoded head turns
+    every future migration into an edit here, which is how a stale expectation
+    stops being a guard and becomes a chore. The property under test is that
+    `head` is reached, and the chain's own answer is what says so.
     """
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
     db = tmp_path / "fresh.db"
     _alembic("upgrade", "head", db=db)
 
@@ -235,4 +246,11 @@ def test_upgrading_a_fresh_database_is_a_no_op_that_still_reaches_head(
     for name in ADDED:
         assert name in columns
     assert DROPPED not in columns
-    assert _revision(db) == [THIS_REVISION]
+
+    script = ScriptDirectory.from_config(Config(str(REPO_ROOT / "alembic.ini")))
+    expected_head = script.get_current_head()
+    assert expected_head is not None, "the migration chain declares no head"
+    assert _revision(db) == [expected_head]
+    # The head must still be at or past this revision, or this file is testing a
+    # revision nothing reaches any more.
+    assert expected_head >= THIS_REVISION
