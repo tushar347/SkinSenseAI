@@ -63,6 +63,11 @@ LIMITS: dict[str, tuple[int, int]] = {
     # product question for a reason that has nothing to do with it. It is also
     # the cheapest of them — no image, no model, no decode.
     "product_suitability": (60, 300),
+    # A recommendation request reads the whole catalog and runs the suitability
+    # rules over every product, so it costs more than a single-product question
+    # and gets a tighter bucket. It is still a cheap, image-free request, so the
+    # limit is generous enough that a person browsing is never throttled.
+    "product_recommendations": (30, 300),
     # Every agent turn can run up to six database reads and, when a model is
     # enabled, one completion. Tighter than a scan, looser than an auth bucket:
     # a user asking real questions should not be throttled, and a script driving
