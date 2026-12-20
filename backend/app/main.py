@@ -27,6 +27,7 @@ from backend.app.api.concerns import router as concerns_router
 from backend.app.api.lighting import router as lighting_router
 from backend.app.api.suitability import router as suitability_router
 from backend.app.api.recommendation import router as recommendation_router
+from backend.app.api.routine import router as routine_router
 from backend.app.weather.routes import router as weather_router
 
 
@@ -60,6 +61,7 @@ app.include_router(concerns_router)
 app.include_router(lighting_router)
 app.include_router(suitability_router)
 app.include_router(recommendation_router)
+app.include_router(routine_router)
 
 
 def _ai_status() -> str:

@@ -176,21 +176,6 @@ class IngredientResponse(BaseModel):
     aliases: list[str] = Field(default_factory=list)
 
 
-class RoutineItem(BaseModel):
-    product_id: str | None
-    product_name: str
-    role: str
-    action: str
-    reason_code: str
-    explanation: str
-
-
-class RoutineResponse(BaseModel):
-    morning: list[RoutineItem]
-    evening: list[RoutineItem]
-    optional: list[RoutineItem]
-
-
 class OwnedProductCreate(BaseModel):
     product_id: str
     opened_at: date | None = None

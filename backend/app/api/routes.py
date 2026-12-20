@@ -45,8 +45,6 @@ from backend.app.api.schemas import (
     IngredientResponse,
     ProductCreate,
     ProductResponse,
-    RoutineItem,
-    RoutineResponse,
     OwnedProductResponse,
     OwnedProductCreate,
 )
@@ -666,14 +664,8 @@ def delete_owned_product(owned_id: str, user: CurrentUser, db: DbSession):
     return {"success": True}
 
 
-@router.get("/routine", response_model=RoutineResponse)
-def routine(user: CurrentUser, db: DbSession):
-    owned = db.scalars(select(OwnedProduct).where(OwnedProduct.user_id == user.id, OwnedProduct.active.is_(True))).all()
-    products = {product.id: product for product in db.scalars(select(Product)).all()}
-    by_role = {products[item.product_id].routine_role: (item, products[item.product_id]) for item in owned if item.product_id in products and products[item.product_id].routine_role}
-    result: dict[str, list[RoutineItem]] = {"morning": [], "evening": [], "optional": []}
-    for role, bucket in (("CLEANSER", "morning"), ("MOISTURIZER", "morning"), ("SUN_PROTECTION", "morning"), ("CLEANSER", "evening"), ("MOISTURIZER", "evening")):
-        if role in by_role:
-            item, product = by_role[role]
-            result[bucket].append(RoutineItem(product_id=product.id, product_name=product.name, role=role, action="Use owned product", reason_code="OWNED_PRODUCT_MATCHES_ROLE", explanation="An active product you already own fits this routine role."))
-    return RoutineResponse(**result)
+# `GET /api/v1/routine` moved to `backend/app/api/routine.py` (M3.9). The version
+# that lived here mapped owned products onto roles and returned them with a fixed
+# explanation, no conflict checking and no statement about what it had not
+# checked — so it told every user their routine was fine while the knowledge base
+# was empty, which is the normal case rather than an edge case.
