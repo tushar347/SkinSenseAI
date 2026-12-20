@@ -193,6 +193,26 @@ class Ingredient(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
     usage_notes: Mapped[str | None] = mapped_column(Text)
+    # --- M3.6 knowledge-base fields -------------------------------------------
+    # `function` is the cosmetic function ("humectant", "surfactant"), not a
+    # medical one. Nullable because an ingredient can be known by name without
+    # its function being reviewed.
+    function: Mapped[str | None] = mapped_column(String(80))
+    # Closed vocabularies rather than free text, so a query can ask "everything
+    # flagged for pregnancy" without parsing prose. `UNKNOWN` is a real value:
+    # it distinguishes "reviewed and found unremarkable" from "not reviewed".
+    irritancy: Mapped[str] = mapped_column(String(20), default="UNKNOWN", nullable=False)
+    comedogenicity: Mapped[str] = mapped_column(String(20), default="UNKNOWN", nullable=False)
+    pregnancy_flag: Mapped[str] = mapped_column(String(20), default="UNKNOWN", nullable=False)
+    sensitivity_flag: Mapped[str] = mapped_column(String(20), default="UNKNOWN", nullable=False)
+    # Every fact above is a claim, and a claim needs a source and a strength.
+    # `source` names where it came from; `confidence` says how much weight it
+    # may carry. A row with no source is unreviewed, and the suitability engine
+    # must treat it as unknown rather than as an absence of risk.
+    source: Mapped[str | None] = mapped_column(String(200))
+    confidence: Mapped[str] = mapped_column(String(20), default="UNKNOWN", nullable=False)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_by: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"))
 
 
 class IngredientAlias(Base):
@@ -200,6 +220,11 @@ class IngredientAlias(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     ingredient_id: Mapped[str] = mapped_column(ForeignKey("ingredients.id", ondelete="CASCADE"), nullable=False)
     alias: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    # An alias is a spelling variant, not a second ingredient. Recording where
+    # the variant was seen stops a typo from being promoted to a synonym by
+    # repetition.
+    source: Mapped[str | None] = mapped_column(String(200))
+    confidence: Mapped[str] = mapped_column(String(20), default="UNKNOWN", nullable=False)
 
 
 class ProductIngredient(Base):
@@ -216,6 +241,12 @@ class IngredientRule(Base):
     ingredient_b_id: Mapped[str] = mapped_column(ForeignKey("ingredients.id", ondelete="CASCADE"), nullable=False)
     rule_code: Mapped[str] = mapped_column(String(80), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
+    # A conflict rule is the highest-stakes row in this table: it is what tells a
+    # user two products in their routine should not be layered. It carries the
+    # same source/confidence pair as the ingredient facts, and for the same
+    # reason — an unsourced conflict rule is a rumour with a database row.
+    source: Mapped[str | None] = mapped_column(String(200))
+    confidence: Mapped[str] = mapped_column(String(20), default="UNKNOWN", nullable=False)
 
 
 class OwnedProduct(TimestampMixin, Base):

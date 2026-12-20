@@ -15,22 +15,53 @@ import {
 /**
  * What `/api/v1/scanner/inspect` answers with.
  *
- * `ocr_provider` is echoed back so the page can name the reader that produced
- * the text instead of implying a model looked at the picture. When the reader is
- * missing the server returns `OCR_UNAVAILABLE` as the provider and the status,
- * and the page says so rather than showing an empty result that reads like a
- * failed analysis.
+ * `ocr_status` is one of `OCR_OK`, `OCR_MOCK`, `OCR_UNAVAILABLE` and
+ * `OCR_FAILED`. The last three all produce no text, and the page must show a
+ * different sentence for each: a mock result is a development stand-in, an
+ * unavailable reader is an install problem, and a failed read means the reader
+ * is installed and this photo did not work. Showing "no text was found" for all
+ * three would make an operator look at the wrong thing.
+ *
+ * Every ingredient token read from the label appears in `ingredients`, matched
+ * or not. An unmatched token is shown as unmatched rather than hidden, because a
+ * shortened list is a different product.
  */
+type IngredientCandidate = {
+  raw: string;
+  name: string;
+  matched: boolean;
+  matched_name: string | null;
+};
+
+type IngredientFacts = {
+  name: string;
+  known: boolean;
+  reviewed: boolean;
+  function: string | null;
+  irritancy: string;
+  comedogenicity: string;
+  pregnancy_flag: string;
+  sensitivity_flag: string;
+  source: string | null;
+  confidence: string;
+  notes: string[];
+};
+
 type InspectResult = {
   barcode: string | null;
   ocr_provider: string;
   ocr_status: string;
-  text: string | null;
-  candidate: {
-    raw_text: string | null;
-    barcode: string | null;
-    candidate_name: string | null;
-  };
+  is_mock: boolean;
+  ocr_error: string | null;
+  text: string;
+  ingredients: IngredientCandidate[];
+  ingredient_names: string[];
+  unmatched_count: number;
+  complete: boolean;
+  may_contain: string[];
+  facts: IngredientFacts[];
+  notes: string[];
+  status_message: string;
   message: string;
 };
 
@@ -57,6 +88,7 @@ export default function ScannerPage() {
   }
 
   const unavailable = result?.ocr_status === "OCR_UNAVAILABLE";
+  const mocked = result?.is_mock === true;
 
   return (
     <main className="shell">
@@ -104,15 +136,15 @@ export default function ScannerPage() {
             <MockBadge />
           </div>
 
+          <p className={unavailable || mocked ? "notice notice-warn" : "muted"}>
+            {result.status_message}
+          </p>
+
           {unavailable ? (
             <p className="notice notice-warn">{t("scanner.ocrUnavailable")}</p>
           ) : (
             <>
               <Card className="stack-tight">
-                <h3>{t("scanner.candidate")}</h3>
-                <Field label={t("scanner.candidate")}>
-                  {result.candidate.candidate_name ?? t("scanner.noText")}
-                </Field>
                 <Field label={t("scanner.barcode")}>
                   {result.barcode ?? t("common.none")}
                 </Field>
@@ -121,6 +153,79 @@ export default function ScannerPage() {
                 </Field>
                 <p className="muted">{result.message}</p>
               </Card>
+
+              {result.ingredients.length > 0 && (
+                <Card className="stack-tight section">
+                  <h3>{t("scanner.ingredients")}</h3>
+                  {!result.complete && (
+                    <p className="notice notice-warn">
+                      {t("scanner.incompleteList", {
+                        count: result.unmatched_count,
+                      })}
+                    </p>
+                  )}
+                  <ul className="plain-list">
+                    {result.ingredients.map((item, index) => (
+                      <li key={`${item.raw}-${index}`}>
+                        {item.matched ? (item.matched_name ?? item.name) : item.name}
+                        {!item.matched && (
+                          <span className="muted">
+                            {" "}
+                            — {t("scanner.unmatched")}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
+
+              {result.facts.length > 0 && (
+                <Card tone="quiet" className="stack-tight section">
+                  <h3>{t("scanner.knowledgeBase")}</h3>
+                  <p className="muted">{t("scanner.knowledgeBaseHint")}</p>
+                  <ul className="plain-list">
+                    {result.facts.map((fact) => (
+                      <li key={fact.name}>
+                        <strong>{fact.name}</strong>
+                        {!fact.reviewed && (
+                          <span className="muted">
+                            {" "}
+                            — {t("scanner.unreviewed")}
+                          </span>
+                        )}
+                        {fact.reviewed && fact.source && (
+                          <span className="muted">
+                            {" "}
+                            — {t("scanner.source")}: {fact.source} (
+                            {fact.confidence})
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
+
+              {result.may_contain.length > 0 && (
+                <Card tone="quiet" className="stack-tight section">
+                  <h3>{t("scanner.mayContain")}</h3>
+                  <p className="muted">{t("scanner.mayContainHint")}</p>
+                  <ul className="plain-list">
+                    {result.may_contain.map((line, index) => (
+                      <li key={`${line}-${index}`}>{line}</li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
+
+              {result.notes.length > 0 && (
+                <ul className="plain-list muted section">
+                  {result.notes.map((note, index) => (
+                    <li key={`${note}-${index}`}>{note}</li>
+                  ))}
+                </ul>
+              )}
 
               <Card tone="quiet" className="stack-tight section">
                 <h3>{t("scanner.detectedText")}</h3>

@@ -319,7 +319,17 @@
     "notFound": "That product does not exist.",
     "save": "Save for later",
     "saved": "Saved",
-    "unsave": "Remove from saved"
+    "unsave": "Remove from saved",
+    "suitability": "Is this suitable for you?",
+    "suitabilityHint": "This compares the product ingredients with your own profile. It reads no photo and calls no model.",
+    "suitabilityCheck": "Check suitability",
+    "suitabilityChecking": "Checking…",
+    "suitabilityFailed": "The suitability check could not run.",
+    "suitabilityReasons": "Why",
+    "suitabilitySource": "source",
+    "suitabilityUnreviewed": "{count} ingredient(s) have no reviewed facts, so their flags carry no evidence.",
+    "suitabilityUnknown": "{count} ingredient(s) are not in the knowledge base, so nothing is known about them.",
+    "suitabilitySkipped": "Checks that did not run"
   },
   "cart": {
     "title": "Your cart",
@@ -486,7 +496,16 @@
     "confirmHint": "Confirm the candidate before saving it to your products.",
     "barcode": "Barcode",
     "detectedText": "Detected text",
-    "ocrProvider": "Text reader"
+    "ocrProvider": "Text reader",
+    "ingredients": "Ingredients read from the label",
+    "incompleteList": "{count} ingredient(s) could not be matched to a known name, so this list is incomplete.",
+    "unmatched": "not in the knowledge base",
+    "knowledgeBase": "What we know about these ingredients",
+    "knowledgeBaseHint": "An ingredient with no source has not been reviewed. That is not the same as it being safe.",
+    "unreviewed": "not reviewed",
+    "source": "source",
+    "mayContain": "Possible traces",
+    "mayContainHint": "This is a contamination statement on the label, not part of the ingredient list."
   },
   "security": {
     "title": "Two-factor authentication",

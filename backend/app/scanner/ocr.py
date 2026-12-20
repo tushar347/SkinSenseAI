@@ -1,24 +1,29 @@
-from io import BytesIO
+"""Backwards-compatible entry point. The real logic lives in `ocr_service`.
+
+`extract_text` keeps its old `(text, provider)` shape so any caller written
+against it still works, but it now routes through the adapter resolver, which
+means it reports *why* a read produced nothing instead of collapsing every
+failure into an empty string.
+
+New code should call `ocr_service.read_text` directly: the `(text, provider)`
+pair cannot carry the difference between "no reader is installed", "the reader
+is installed and failed", and "the reader is a development mock", and those
+three need different handling.
+"""
+
+from __future__ import annotations
+
+from backend.app.core.config import get_settings
+from backend.app.scanner.ocr_service import read_text
+
+__all__ = ["extract_text"]
 
 
 def extract_text(image_bytes: bytes) -> tuple[str, str]:
-    try:
-        from paddleocr import PaddleOCR
-        from PIL import Image
-        import numpy as np
+    """Return `(text, provider)`.
 
-        result = PaddleOCR(use_doc_orientation_classify=False, use_doc_unwarping=False, use_textline_orientation=False).predict(np.array(Image.open(BytesIO(image_bytes))))
-        lines = []
-        for page in result:
-            for text in page.get("rec_texts", []):
-                lines.append(str(text))
-        return "\n".join(lines), "paddleocr"
-    except Exception:
-        pass
-    try:
-        import pytesseract
-        from PIL import Image
-
-        return pytesseract.image_to_string(Image.open(BytesIO(image_bytes))), "tesseract"
-    except Exception:
-        return "", "OCR_UNAVAILABLE"
+    `provider` is the adapter name, `"mock"`, or `"none"` when no reader is
+    installed. Use `read_text` when the status matters.
+    """
+    result = read_text(image_bytes, get_settings())
+    return result.text, result.provider
