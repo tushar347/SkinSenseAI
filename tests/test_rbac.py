@@ -86,6 +86,11 @@ AUTHENTICATED_ROUTES = {
     # Derived from the caller's own profile and cabinet.
     ("GET", "/api/v1/routine"): "own routine",
     ("POST", "/api/v1/scanner/inspect"): "inspects a photo the caller uploaded",
+    # Reads the caller's own `SkinProfile` and either the public catalogue or
+    # names the caller supplied; reads no image, calls no model, persists
+    # nothing. Not consent-gated for the same reason: it creates no new
+    # processing of personal data.
+    ("POST", "/api/v1/products/suitability"): "weighs ingredients against the caller's own profile; stores nothing",
     # Own cart and orders.
     ("GET", "/api/v1/marketplace/cart"): "own cart",
     ("POST", "/api/v1/marketplace/cart/items"): "own cart",

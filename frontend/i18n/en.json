@@ -319,7 +319,17 @@
     "notFound": "That product does not exist.",
     "save": "Save for later",
     "saved": "Saved",
-    "unsave": "Remove from saved"
+    "unsave": "Remove from saved",
+    "suitability": "Is this suitable for you?",
+    "suitabilityHint": "This compares the product ingredients with your own profile. It reads no photo and calls no model.",
+    "suitabilityCheck": "Check suitability",
+    "suitabilityChecking": "Checking…",
+    "suitabilityFailed": "The suitability check could not run.",
+    "suitabilityReasons": "Why",
+    "suitabilitySource": "source",
+    "suitabilityUnreviewed": "{count} ingredient(s) have no reviewed facts, so their flags carry no evidence.",
+    "suitabilityUnknown": "{count} ingredient(s) are not in the knowledge base, so nothing is known about them.",
+    "suitabilitySkipped": "Checks that did not run"
   },
   "cart": {
     "title": "Your cart",
